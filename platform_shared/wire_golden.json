@@ -496,7 +496,9 @@
       "success": 2,
       "error": 3,
       "total_chunks": 4,
-      "file_size": 5
+      "file_size": 5,
+      "min_free_heap": 6,
+      "min_free_internal": 7
     },
     "socket_message.FSDownloadData": {
       "transfer_id": 1,
@@ -533,7 +535,17 @@
       "transfer_id": 1,
       "success": 2,
       "error": 3,
-      "chunks_received": 4
+      "chunks_received": 4,
+      "elapsed_ms": 5,
+      "receive_us_total": 6,
+      "receive_us_max": 7,
+      "handler_us_total": 8,
+      "handler_us_max": 9,
+      "fwrite_us_total": 10,
+      "fwrite_us_max": 11,
+      "ping_gap_ms_max": 12,
+      "min_free_heap": 13,
+      "min_free_internal": 14
     },
     "socket_message.FSUploadData": {
       "transfer_id": 1,

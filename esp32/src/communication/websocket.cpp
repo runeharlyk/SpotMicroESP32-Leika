@@ -1,6 +1,7 @@
 #include <communication/websocket.h>
 #include <esp_log.h>
 #include <esp_timer.h>
+#include <upload_bench.h>
 
 static const char* TAG = "Websocket";
 
@@ -8,6 +9,10 @@ Websocket::Websocket(WebServer& server, const char* route)
     : server_(server), route_(route), sessionsMutex_(xSemaphoreCreateMutex()) {}
 
 void Websocket::begin() {
+    decoder_.onPing([this](int cid) {
+        UploadBench::notePing();
+        sendPong(cid);
+    });
     server_.onWsOpen([this](httpd_req_t* req) { onWsOpen(req); });
     server_.onWsClose([this](int sockfd) { onWsClose(sockfd); });
     server_.onWsFrame([this](httpd_req_t* req, httpd_ws_frame_t* frame) { return onFrame(req, frame); });

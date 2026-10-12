@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <lwip/sockets.h>
 #include <communication/ws_frame.h>
+#include <upload_bench.h>
 
 static const char* TAG = "WebServer";
 
@@ -180,7 +181,8 @@ esp_err_t WebServer::wsHandler(httpd_req_t* req) {
             return ESP_ERR_NO_MEM;
         }
 
-        ret = httpd_ws_recv_frame(req, &frame, frame.len);
+        UploadBench::timed([&](uint32_t us) { UploadBench::noteReceive(frame.len, us); },
+                           [&] { ret = httpd_ws_recv_frame(req, &frame, frame.len); });
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "Failed to receive frame: %s", esp_err_to_name(ret));
             free(frame.payload);

@@ -1,5 +1,6 @@
 #include <filesystem_ws.h>
 #include <fs_paths.h>
+#include <upload_bench.h>
 #include <pb_encode.h>
 #include <pb_decode.h>
 #include <esp_littlefs.h>
@@ -54,6 +55,7 @@ void FileSystemHandler::cleanupExpiredTransfers() {
                 complete.success = false;
                 strncpy(complete.error, "Transfer timed out", sizeof(complete.error) - 1);
                 complete.chunks_received = ulIt->second.chunksReceived;
+                UploadBench::finish(complete);
                 sendUploadCompleteCallback_(complete, ulIt->second.clientId);
             }
 
@@ -308,6 +310,7 @@ void FileSystemHandler::failDownload(uint32_t transferId, const char* error) {
         strncpy(complete.error, error, sizeof(complete.error) - 1);
         complete.total_chunks = state.chunksSent;
         complete.file_size = state.fileSize;
+        UploadBench::reportHeap(complete);
         sendCompleteCallback_(complete, state.clientId);
     }
     downloads_.erase(it);
@@ -351,6 +354,7 @@ bool FileSystemHandler::sendNextDownloadChunk(uint32_t transferId) {
             complete.success = true;
             complete.total_chunks = state.totalChunks;
             complete.file_size = state.fileSize;
+            UploadBench::reportHeap(complete);
             sendCompleteCallback_(complete, state.clientId);
         }
 
@@ -446,6 +450,7 @@ socket_message_FSUploadStartResponse FileSystemHandler::handleUploadStart(const 
     state.hasError = false;
 
     uploads_[transferId] = state;
+    UploadBench::begin();
 
     response.success = true;
     response.transfer_id = transferId;
@@ -480,7 +485,10 @@ void FileSystemHandler::handleUploadData(const socket_message_FSUploadData& req)
     }
 
     const size_t size = req.data ? req.data->size : 0;
-    size_t bytesWritten = size ? fwrite(req.data->bytes, 1, size, state.file) : 0;
+    size_t bytesWritten = 0;
+    if (size)
+        UploadBench::timed(UploadBench::noteWrite,
+                           [&] { bytesWritten = fwrite(req.data->bytes, 1, size, state.file); });
     if (bytesWritten != size) {
         state.hasError = true;
         state.errorMessage = "Failed to write chunk";
@@ -538,6 +546,13 @@ void FileSystemHandler::finalizeUpload(uint32_t transferId, bool success, const 
             strncpy(complete.error, failure.c_str(), sizeof(complete.error) - 1);
         }
         complete.chunks_received = state.chunksReceived;
+        UploadBench::finish(complete);
+        ESP_LOGI(TAG,
+                 "Upload bench: %u ms, receive %u us (max %u), handler %u us (max %u), fwrite %u us (max %u), "
+                 "ping gap max %u ms, min free heap %u, internal %u",
+                 complete.elapsed_ms, complete.receive_us_total, complete.receive_us_max, complete.handler_us_total,
+                 complete.handler_us_max, complete.fwrite_us_total, complete.fwrite_us_max, complete.ping_gap_ms_max,
+                 complete.min_free_heap, complete.min_free_internal);
         sendUploadCompleteCallback_(complete, state.clientId);
     }
 

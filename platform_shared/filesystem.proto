@@ -73,6 +73,9 @@ message FSDownloadComplete {
     string error = 3;          // Error message if failed
     uint32 total_chunks = 4;   // Total chunks that were sent
     uint32 file_size = 5;      // Total file size in bytes
+    // Upload benchmark: the heap's low-water marks since boot, in bytes
+    uint32 min_free_heap = 6;
+    uint32 min_free_internal = 7;
 }
 
 // ===== STREAMING UPLOAD (Client -> ESP) =====
@@ -101,6 +104,17 @@ message FSUploadComplete {
     bool success = 2;
     string error = 3;          // Error message if failed
     uint32 chunks_received = 4; // Number of chunks actually received
+    // Upload benchmark: what the robot measured over this upload
+    uint32 elapsed_ms = 5;          // from the start request to this reply
+    uint32 receive_us_total = 6;    // the socket's task receiving the chunks' frames
+    uint32 receive_us_max = 7;
+    uint32 handler_us_total = 8;    // the socket's task handling the decoded chunks: the write, or its queueing
+    uint32 handler_us_max = 9;
+    uint32 fwrite_us_total = 10;
+    uint32 fwrite_us_max = 11;
+    uint32 ping_gap_ms_max = 12;    // the longest gap between pings from any client
+    uint32 min_free_heap = 13;      // the heap's low-water marks since boot, in bytes
+    uint32 min_free_internal = 14;
 }
 
 // ===== TRANSFER CONTROL =====

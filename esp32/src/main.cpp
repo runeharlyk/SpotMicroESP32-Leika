@@ -12,6 +12,7 @@
 
 #include <filesystem.h>
 #include <filesystem_ws.h>
+#include <upload_bench.h>
 #include <peripherals/peripherals.h>
 #include <peripherals/servo_controller.h>
 #include <peripherals/led_service.h>
@@ -397,8 +398,9 @@ void setupEventSocket() {
         data.active ? servoController.activate() : servoController.deactivate();
     });
 
-    wsSocket.on<socket_message_FSUploadData>(
-        [&](const socket_message_FSUploadData &data, int clientId) { FileSystemWS::fsHandler.handleUploadData(data); });
+    wsSocket.on<socket_message_FSUploadData>([&](const socket_message_FSUploadData &data, int clientId) {
+        UploadBench::timed(UploadBench::noteHandler, [&] { FileSystemWS::fsHandler.handleUploadData(data); });
+    });
 
     using CorrelationHandler =
         std::function<void(const socket_message_CorrelationRequest &, socket_message_CorrelationResponse &, Client)>;
