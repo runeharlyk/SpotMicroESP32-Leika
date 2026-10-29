@@ -5,7 +5,9 @@ import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import loadMujoco, { type MainModule } from '@mujoco/mujoco'
 import { RobotSim, type SimControls, type SimScene } from '../../src/lib/simulation/robot-sim'
-import { ROBOTS, type RobotId } from '../../src/lib/simulation/robots'
+import { JOINT_MAPS, ROBOTS, type RobotId } from '../../src/lib/simulation/robots'
+import { jointTargets } from '../../src/lib/simulation/controllers'
+import { FirmwareMotion } from '../../src/lib/simulation/firmware/motion'
 import {
     AnimationState,
     ControllerData,
@@ -73,7 +75,10 @@ describe('robot simulation', () => {
         mujoco = await loadMujoco()
     })
 
-    afterEach(() => sim?.dispose())
+    afterEach(() => {
+        sim?.dispose()
+        sim = undefined
+    })
 
     const run = (seconds: number, frame: SimControls) => {
         sim!.setControls(frame)
@@ -181,4 +186,52 @@ describe('robot simulation', () => {
         expect(sim.time()).toBe(0)
         expect(Math.hypot(sim.basePosition()[0], sim.basePosition()[1])).toBeLessThan(1e-9)
     })
+
+    // The generated scenes are built to the firmware's leg dimensions; the Pico's hand-made scene is
+    // fitted to them instead (robots.ts), with its body origin apart from the firmware's.
+    it.each(ROBOTS.filter(robot => robot.id !== 'pico'))(
+        '$label: puts each foot where the firmware kinematics aim it through a full-stride trot',
+        ({ id, variant, forward }) => {
+            const folder = `/kinematics-${id}`
+            for (const dir of [folder, `${folder}/meshes`])
+                if (!mujoco.FS.analyzePath(dir, false).exists) mujoco.FS.mkdir(dir)
+            const { sceneXml, meshes } = SCENES[id]()
+            mujoco.FS.writeFile(`${folder}/scene.xml`, sceneXml)
+            for (const [name, bytes] of Object.entries(meshes))
+                mujoco.FS.writeFile(`${folder}/meshes/${name}`, bytes)
+            const model = mujoco.MjModel.from_xml_path(`${folder}/scene.xml`)
+            const data = new mujoco.MjData(model)
+            const qpos = (joint: string) => model.jnt_qposadr[mujoco.mj_name2id(model, 3, joint)]
+            const feet = ['fl', 'fr', 'rl', 'rr'].map(leg =>
+                mujoco.mj_name2id(model, 6, `foot_${leg}`)
+            )
+            // The firmware's body frame (x forward, y up, z left) in the scene's frame.
+            const [fx, fy] = forward
+            const inScene = ([x, y, z]: number[]) => [fx * x - fy * z, fy * x + fx * z, y]
+
+            const motion = new FirmwareMotion(variant)
+            motion.setMode(ModesEnum.WALK)
+            motion.setGait(WalkGaits.TROT)
+            motion.handleInput(controls(ModesEnum.WALK, 1).input)
+            let worst = 0
+            for (let tick = 0; tick < 200; tick++) {
+                const targets = jointTargets(JOINT_MAPS[variant], motion.update(0.01, [0, 0]))
+                for (const [joint, angle] of Object.entries(targets)) data.qpos[qpos(joint)] = angle
+                mujoco.mj_kinematics(model, data)
+                const { body } = motion
+                feet.forEach((site, leg) => {
+                    const [x, y, z] = body.feet[leg]
+                    const aim = inScene([x - body.xm, y - body.ym, z - body.zm])
+                    const at = data.site_xpos.subarray(site * 3, site * 3 + 3)
+                    worst = Math.max(
+                        worst,
+                        Math.hypot(at[0] - aim[0], at[1] - aim[1], at[2] - aim[2])
+                    )
+                })
+            }
+            data.delete()
+            model.delete()
+            expect(worst).toBeLessThan(0.001)
+        }
+    )
 })
