@@ -203,10 +203,11 @@ void getAnalytics(socket_message_AnalyticsData &analytics) {
     analytics.cpu1_usage = cpuUsage.core(1);
     analytics.cpu_usage = cpuUsage.total();
 
-    const auto devices = I2CBus::instance().errors();
+    const auto devices = I2CBus::instance().deviceStats();
     const size_t count = std::min(devices.size(), std::size(analytics.i2c_errors));
     for (size_t i = 0; i < count; i++)
-        analytics.i2c_errors[i] = {devices[i].address, devices[i].nacks, devices[i].timeouts};
+        analytics.i2c_errors[i] = {devices[i].address, devices[i].nacks, devices[i].timeouts, devices[i].longestHoldUs,
+                                   devices[i].longHolds};
     analytics.i2c_errors_count = count;
     analytics.i2c_bus_recoveries = I2CBus::instance().recoveries();
 

@@ -411,11 +411,15 @@ message TaskStack {
     uint32 stack_free_min = 2;  // bytes
 }
 
-// One I2C device's failed transfers since boot.
+// One I2C device's failed transfers and its holds of the bus since boot.
 message I2CDeviceErrors {
     int32 address = 1;
     uint32 nacks = 2;     // failed on a free bus within the timeout: the device did not acknowledge
     uint32 timeouts = 3;  // left a line held low, or spent the transfer's whole timeout
+    // The longest one transfer held the bus lock, waits for the CPU included, and the transfers that held it past
+    // 2 ms, longer than the servo burst takes at 400 kHz. Zero from firmware that does not report them.
+    uint32 longest_hold_us = 4;
+    uint32 long_holds = 5;
 }
 
 message ServoPWMData {
