@@ -9,19 +9,26 @@ time from the app's own files, so they are not copied here.
 Run from simulation/: uv run python generate_scenes.py
 tests/test_generated_scenes.py fails when a committed scene is out of date.
 """
+import math
 import os
 import re
 
 import mujoco
 import xacro
 
-from src.leika.speed_model import GEOMETRY
+from src.leika.speed_model import GEOMETRY, MG92B_HIGH_SPEED_DEG_S
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.normpath(os.path.join(HERE, "..", "app", "static"))
 
 # Servo stand-ins are estimates, not measurements: position servos with the given stiffness
-# (N m/rad) and torque limit (N m), and joint damping chosen for a stable simulation.
+# (N m/rad) and torque limit (N m), and joint damping chosen for a stable simulation. A servo's
+# motor brakes in proportion to its speed (back-EMF), by torque limit / no-load speed, with the
+# MG92B's no-load speed at 6 V, which the firmware's servo slew limit and walk assume for every
+# variant (peripherals/servo_output.h). A joint then trails a moving target by (damping /
+# stiffness), about 12 ms, as the Pico's servos do; damping set for a critically damped joint with
+# a 0.01 kg m^2 armature trailed it by about 50 ms, which at the walk's joint speeds put the swing
+# feet down late and short.
 # Both URDFs carry placeholder inertia tensors (Spot Micro: 100 and 1000 kg m^2 on parts of a few
 # hundred grams; Yertle: all 0.4, not positive definite), so their masses are kept and each tensor
 # becomes that of a solid sphere of the given radius (m), heavier parts larger.
@@ -47,7 +54,7 @@ ROBOTS = {
     ),
 }
 JOINT_DAMPING = 0.1
-JOINT_ARMATURE = 0.01
+NO_LOAD_SPEED = math.radians(MG92B_HIGH_SPEED_DEG_S)  # rad/s
 
 
 def scene_path(robot: str) -> str:
@@ -149,9 +156,8 @@ def _spec(robot: str) -> mujoco.MjSpec:
         if joint.type != mujoco.mjtJoint.mjJNT_HINGE:
             continue
         joint.damping = [JOINT_DAMPING, 0, 0]
-        joint.armature = JOINT_ARMATURE
         actuator = spec.add_actuator(name=joint.name, target=joint.name, trntype=mujoco.mjtTrn.mjTRN_JOINT)
-        actuator.set_to_position(kp=config["kp"], dampratio=1.0)
+        actuator.set_to_position(kp=config["kp"], kv=config["force"] / NO_LOAD_SPEED)
         actuator.forcelimited = mujoco.mjtLimited.mjLIMITED_TRUE
         actuator.forcerange = [-config["force"], config["force"]]
     return spec
