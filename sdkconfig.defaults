@@ -35,6 +35,10 @@ CONFIG_LITTLEFS_MAX_PARTITIONS=3
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240
 
+# A 1 ms FreeRTOS tick, as on the Hexapod: at ESP-IDF's default 100 Hz every delay and timeout counts whole 10 ms
+# ticks, so a 5 ms wait could only spin or sleep 10 to 20 ms, and the control loop's 10 ms period was a single tick
+CONFIG_FREERTOS_HZ=1000
+
 # Run time per task, counted in esp_timer microseconds: each core's CPU usage in the analytics (utils/cpu_usage.h)
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

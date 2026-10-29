@@ -1,5 +1,4 @@
-// Host test of utils/sleep.h against a fake tick (stubs/freertos/task.h) and busy-wait (stubs/esp_rom_sys.h),
-// built and run by test_host_programs.py.
+// Host test of utils/sleep.h against a fake tick (stubs/freertos/task.h), built and run by test_host_programs.py.
 #include <cstdio>
 #include <initializer_list>
 #include <utils/sleep.h>
@@ -30,34 +29,28 @@ static void ticksCoverTheRequestedTimeWhereverInATickTheCallFalls() {
     }
 }
 
-// The drivers' waits: BMP180 conversions (5 and 26 ms), PCA9685 oscillator start (5 ms), the MPU6050
-// calibration's 1 ms between samples, and the BNO055's 650 ms reset.
+// The drivers' waits: BMP180 conversions (5 to 26 ms), PCA9685 oscillator start (5 ms) and the BNO055's 650 ms reset.
 static void sleepsWaitAtLeastTheRequestedTimeAtTheFirmwaresTickRate() {
     const uint32_t tickUs = 1000000 / configTICK_RATE_HZ;
     for (uint32_t ms = 0; ms <= 1000; ms++) {
         fake_rtos::delayedTicks = 0;
-        fake_rom::spunUs = 0;
         sleepAtLeastMs(ms);
-        const uint64_t shortest = fake_rom::spunUs + shortestWaitUs(fake_rtos::delayedTicks, tickUs);
-        const uint64_t longest = fake_rom::spunUs + longestWaitUs(fake_rtos::delayedTicks, tickUs);
-        CHECK(shortest >= ms * 1000ull);
-        CHECK(longest < ms * 1000ull + 2 * tickUs);
+        CHECK(shortestWaitUs(fake_rtos::delayedTicks, tickUs) >= ms * 1000ull);
+        CHECK(longestWaitUs(fake_rtos::delayedTicks, tickUs) < ms * 1000ull + 2 * tickUs);
     }
 }
 
-// A millisecond between calibration samples must not become a whole tick: 1200 samples would take 12 s.
-static void aWaitShorterThanATickDoesNotSleepAWholeTick() {
+// A BMP180 conversion of 5 ms sleeps rather than spinning on the sensor task's core, and still ends within 6 ms.
+static void aShortWaitSleepsAndEndsWithinAMillisecondOfItsTime() {
     fake_rtos::delayedTicks = 0;
-    fake_rom::spunUs = 0;
-    sleepAtLeastMs(1);
-    CHECK(fake_rtos::delayedTicks == 0);
-    CHECK(fake_rom::spunUs == 1000);
+    sleepAtLeastMs(5);
+    CHECK(longestWaitUs(fake_rtos::delayedTicks, 1000000 / configTICK_RATE_HZ) <= 6000);
 }
 
 int main() {
     ticksCoverTheRequestedTimeWhereverInATickTheCallFalls();
     sleepsWaitAtLeastTheRequestedTimeAtTheFirmwaresTickRate();
-    aWaitShorterThanATickDoesNotSleepAWholeTick();
+    aShortWaitSleepsAndEndsWithinAMillisecondOfItsTime();
     std::printf(failures ? "%d failed\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }
