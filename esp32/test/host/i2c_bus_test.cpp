@@ -171,8 +171,8 @@ static void aHeldLineOrASpentTimeoutCountsATimeout() {
     fake_gpio::low.clear();
     CHECK(errorsAt(MPU6050).timeouts == before.timeouts + 1);
 
-    // The driver waits whole 10 ms ticks: its 20 ms timeout can end after 10.
-    fake_i2c::failureUs = 10000;
+    // The driver waits whole ticks: its 20 ms timeout can end a tick short.
+    fake_i2c::failureUs = 19000;
     CHECK(bus.readReg(MPU6050, 0x75, &value, 1) != ESP_OK);
     CHECK(errorsAt(MPU6050).timeouts == before.timeouts + 2);
     CHECK(errorsAt(MPU6050).nacks == before.nacks);

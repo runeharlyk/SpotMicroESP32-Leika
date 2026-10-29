@@ -997,7 +997,7 @@ void setupEventSocket() {
 }
 
 // Sensors wait on conversions, resets and echoes for up to seconds; they run below the control loop, which only
-// copies out their latest readings. A 5 ms timer paces them, since the 100 Hz FreeRTOS tick cannot.
+// copies out their latest readings. A 5 ms timer paces them.
 void sensorLoopEntry(void *) {
     static TaskHandle_t sensorTask = xTaskGetCurrentTaskHandle();
     const esp_timer_create_args_t pace = {
