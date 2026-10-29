@@ -1,3 +1,4 @@
+import type { Variant } from '$lib/kinematics-variants'
 import { kinConfig, type KinConfig } from './kin-config'
 import { CriticalDamper } from './critical-damper'
 import { BodyState, DEG2RAD_F, RAD2DEG_F, inverseKinematics } from './kinematics'
@@ -296,6 +297,12 @@ const defaultTuning = (crawl: boolean, cfg: KinConfig): GaitTuning => {
     return crawl ?
             { stride, standRatio: CRAWL_DUTY, cadence: CRAWL_CADENCE }
         :   { stride, standRatio: TROT_DUTY, cadence: TROT_CADENCE }
+}
+
+/** Each gait's schedule on this variant untuned, as a robot of it reports the gait settings it walks by default. */
+export const defaultTunings = (variant: Variant) => {
+    const cfg = kinConfig(variant)
+    return { trot: defaultTuning(false, cfg), crawl: defaultTuning(true, cfg) }
 }
 
 // walk_state.h's AUTO: the stick's share of the trot's top speed, whichever gait walks it, so the crawl walks

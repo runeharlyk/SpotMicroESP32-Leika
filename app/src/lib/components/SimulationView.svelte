@@ -10,6 +10,8 @@
     import { cacheModelFiles, loadModel } from '$lib/utilities/model-utilities'
     import { loadSimulation } from '$lib/simulation/load'
     import { RobotSim } from '$lib/simulation/robot-sim'
+    import { defaultTunings } from '$lib/simulation/firmware/states'
+    import { FirmwareController } from '$lib/simulation/controllers'
     import { resolveChoice, ROBOTS, type SimChoice } from '$lib/simulation/robots'
     import LoadError from './LoadError.svelte'
     import type { AnimationStatus } from '$lib/platform_shared/message'
@@ -55,6 +57,7 @@
         sim = undefined
         simulation.player.set(null)
         simulation.animationStatus.set(null)
+        simulation.gaitDefaults.set(null)
         removeModel()
         fallen = false
         status = 'loading'
@@ -64,8 +67,13 @@
                 loadRobotModel(variant)
             ])
             if (overtaken(load)) return
-            sim = new RobotSim(mujoco, scene, controller.create())
+            const driver = controller.create()
+            sim = new RobotSim(mujoco, scene, driver)
             simulation.player.set(sim.clips)
+            // The training controller walks its own gait, which the gait settings do not tune.
+            simulation.gaitDefaults.set(
+                driver instanceof FirmwareController ? defaultTunings(definition.variant) : null
+            )
             placeRobot(model, variant.modelYaw)
             lastFrame = performance.now()
             engineReady = true
@@ -121,7 +129,8 @@
             input: get(simulation.input),
             mode: get(simulation.mode),
             gait: get(simulation.gait),
-            imu: IMU_ANGLES
+            imu: IMU_ANGLES,
+            gaitSettings: get(simulation.gaitSettings)
         })
         sim.step((now - lastFrame) / 1000)
         lastFrame = now
@@ -196,6 +205,7 @@
         destroyed = true
         simulation.player.set(null)
         simulation.animationStatus.set(null)
+        simulation.gaitDefaults.set(null)
         sceneManager.stopRenderLoop()
         sceneManager.renderer?.dispose()
         resize?.disconnect()

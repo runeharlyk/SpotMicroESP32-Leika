@@ -3,6 +3,9 @@ import { flushSync, mount, unmount } from 'svelte'
 import { get } from 'svelte/store'
 import { BufferGeometry, Mesh, MeshBasicMaterial } from 'three'
 import { simulation } from '../../src/lib/stores/drive'
+import { GaitSettings } from '../../src/lib/platform_shared/api'
+import { defaultTunings } from '../../src/lib/simulation/firmware/states'
+import type { SimControls } from '../../src/lib/simulation/robot-sim'
 
 // The view's heavy parts are stubbed: WebGL (the scene builder), the 10 MB engine download and
 // the model loader. What remains is the view's own lifecycle, which is what this test is about.
@@ -12,6 +15,7 @@ const created: {
     clips: object
     position: number[]
     joints: Record<string, number>
+    controls: SimControls | undefined
 }[] = []
 const loads: { robotId: string; finish: () => void }[] = []
 const frames: (() => boolean)[] = []
@@ -79,11 +83,14 @@ vi.mock('$lib/simulation/robot-sim', () => ({
         // The pose a step leaves the robot in, which a test moves.
         position = [0, 0, 0.1]
         joints = { knee: 0.5 }
+        controls: SimControls | undefined = undefined
         constructor(_mujoco: unknown, scene: { id: string }) {
             this.sceneId = scene.id
             created.push(this)
         }
-        setControls() {}
+        setControls(controls: SimControls) {
+            this.controls = controls
+        }
         step() {}
         basePosition() {
             return this.position
@@ -184,6 +191,35 @@ describe('SimulationView', () => {
 
         unmount(component)
         expect(get(simulation.player)).toBeNull()
+    })
+
+    it("walks the controls' gait settings, and offers the defaults they tune from only while it walks the firmware's gait", async () => {
+        const component = await mountView()
+        expect(get(simulation.gaitDefaults)).toBeNull()
+        loads.forEach(load => load.finish())
+        await settle()
+        expect(get(simulation.gaitDefaults)).toEqual(defaultTunings('SPOTMICRO_ESP32_MINI'))
+
+        const tuned = GaitSettings.create({
+            trot: { stride: 0.7, standRatio: 0, cadence: 2.5 },
+            crawl: { stride: 0, standRatio: 0, cadence: 0 }
+        })
+        simulation.gaitSettings.set(tuned)
+        const [frame] = frames
+        frame()
+        expect(created[0].controls?.gaitSettings).toEqual(tuned)
+
+        const controllerChooser = document.querySelector<HTMLSelectElement>(
+            'select[name="controller"]'
+        )!
+        controllerChooser.value = 'training'
+        controllerChooser.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+        loads.forEach(load => load.finish())
+        await settle()
+        expect(get(simulation.gaitDefaults)).toBeNull()
+
+        unmount(component)
     })
 
     it('keeps the chosen robot across a reload', async () => {

@@ -28,6 +28,7 @@
     import { ModesEnum, WalkGaits, type ControllerData } from '$lib/platform_shared/message'
     import { gamepadCommand, stepHeight } from '$lib/utilities/gamepad-mapping'
     import ClipControls from './ClipControls.svelte'
+    import GaitSettingsPanel from './GaitSettingsPanel.svelte'
 
     type SliderKey = 'speed' | 'height' | 's1'
 
@@ -242,6 +243,9 @@
                     <div class="min-w-0">{@render slider('s1', 'Step height')}</div>
                 {/if}
             </div>
+            {#if walking}
+                <GaitSettingsPanel />
+            {/if}
         </div>
 
         {#if clipsPlayable}

@@ -1,4 +1,5 @@
 import { derived, get, writable } from 'svelte/store'
+import { GaitParameters, GaitSettings } from '$lib/platform_shared/api'
 import {
     ModeData,
     ModesEnum,
@@ -14,14 +15,19 @@ import type { ClipPlayer } from '$lib/simulation/robot-sim'
 import { input, mode, outControllerData, startingInput, walkGait } from './model-store'
 
 /**
- * The simulation view's own robot: the sticks, sliders, mode, gait and clips the controls give it. None of them
- * reaches the real robot, and none follows it. Its player and clip status are there while the view runs a robot whose
- * controller plays clips.
+ * The simulation view's own robot: the sticks, sliders, mode, gait, gait settings and clips the controls give it. None
+ * of them reaches the real robot, and none follows it. Its gait settings hold 0 for a field at its variant's default,
+ * as a robot stores them, and the defaults are the walked values of the robot the view runs. Its player and clip
+ * status are there while the view runs a robot whose controller plays clips.
  */
 export const simulation = {
     input: writable(startingInput()),
     mode: writable(ModesEnum.DEACTIVATED),
     gait: writable(WalkGaits.TROT),
+    gaitSettings: writable(
+        GaitSettings.create({ trot: GaitParameters.create(), crawl: GaitParameters.create() })
+    ),
+    gaitDefaults: writable<GaitSettings | null>(null),
     player: writable<ClipPlayer | null>(null),
     animationStatus: writable<AnimationStatus | null>(null)
 }
