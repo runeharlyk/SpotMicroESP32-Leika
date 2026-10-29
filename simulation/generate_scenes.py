@@ -2,8 +2,10 @@
 
 The web app's simulation drives them like the Pico's hand-made scene: a floor, a free-floating
 base named "root", a "foot_<leg>" site at each toe, an "imu" site on the base, and one position
-actuator per leg joint, named after the joint. Meshes are referenced by file name and supplied at
-load time from the app's own files, so they are not copied here.
+actuator per leg joint, named after the joint. The legs are built to the firmware's dimensions for
+the robot's variant (KinConfig in esp32/include/kinematics.h), which the URDFs do not match, so the
+feet land where the firmware aims them. Meshes are referenced by file name and supplied at load
+time from the app's own files, so they are not copied here.
 Run from simulation/: uv run python generate_scenes.py
 tests/test_generated_scenes.py fails when a committed scene is out of date.
 """
@@ -12,6 +14,8 @@ import re
 
 import mujoco
 import xacro
+
+from src.leika.speed_model import GEOMETRY
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.normpath(os.path.join(HERE, "..", "app", "static"))
@@ -26,6 +30,7 @@ PLACEHOLDER_INERTIA = lambda mass: 0.08 if mass >= 1 else 0.03
 ROBOTS = {
     "spot_micro": dict(
         source="spot_micro.urdf.xacro",
+        variant="SPOTMICRO_ESP32",
         mesh_dir=None,  # its collision shapes are all boxes and spheres
         toes={"fl": "front_left_toe_link", "fr": "front_right_toe_link",
               "rl": "rear_left_toe_link", "rr": "rear_right_toe_link"},
@@ -34,6 +39,7 @@ ROBOTS = {
     ),
     "yertle": dict(
         source="yertle.URDF",
+        variant="SPOTMICRO_YERTLE",
         mesh_dir="URDF",
         toes={"fl": "lf_toe", "fr": "rf_toe", "rl": "lb_toe", "rr": "rb_toe"},
         placeholder_inertia=PLACEHOLDER_INERTIA,
@@ -102,6 +108,25 @@ def _stand_on_foot_point(toe: mujoco.MjsBody) -> None:
         geom.contype, geom.conaffinity = 0, 0
 
 
+def _build_to_firmware(toe: mujoco.MjsBody, leg: str, variant: str) -> None:
+    """Moves one leg's joints to the firmware's KinConfig: the hip axis at the body's corner
+    (length / 2, width / 2), the femur axis coxa beside it and coxa_offset below, the knee femur
+    below that and the foot tibia below the knee. The URDFs' own legs differ: Spot Micro's are
+    another Spot Micro's (hips 186 mm apart against 207.5, femur 107.5 mm against 111.2, tibia 130
+    against 118.5), Yertle's coxa is 27 mm against 35."""
+    coxa, coxa_offset, femur, tibia, length, width = GEOMETRY[variant]
+    forward = 1 if leg[0] == "f" else -1
+    left = 1 if leg[1] == "l" else -1
+    shin = toe.parent
+    thigh = shin.parent
+    hip = thigh.parent
+    # A femur axis set off along the hip axis (Yertle's) turns the same.
+    hip.pos = [forward * length / 2 - thigh.pos[0], left * width / 2, hip.pos[2]]
+    thigh.pos = [thigh.pos[0], left * coxa, -coxa_offset]
+    shin.pos = [0, 0, -femur]
+    toe.pos = [0, 0, -tibia]
+
+
 def _spec(robot: str) -> mujoco.MjSpec:
     config = ROBOTS[robot]
     spec = mujoco.MjSpec.from_string(_urdf(robot), assets=mesh_assets(robot))
@@ -117,6 +142,7 @@ def _spec(robot: str) -> mujoco.MjSpec:
     for leg, link in config["toes"].items():
         toe = spec.body(link)
         toe.add_site(name=f"foot_{leg}")
+        _build_to_firmware(toe, leg, config["variant"])
         _stand_on_foot_point(toe)
 
     for joint in spec.joints:

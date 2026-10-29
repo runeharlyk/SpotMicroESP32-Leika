@@ -114,6 +114,7 @@ All notable changes to this project will be documented in this file.
 - The start page no longer shows a saved robot as online when another robot answers at its old address
 - Eases the legs up from the rest pose after any time deactivated: the first tick took the whole time since the last active one as its step, so the legs were sent to full standing height at once
 - Fixes the simulated Yertle standing on a 2 cm ball centred on each foot point, 2 cm taller than the firmware set it and slipping as its shins turned: each generated robot's foot ball now rests on the firmware's foot point, and the shins' rough collision shapes no longer touch the floor
+- Fixes the simulated Spot Micro and Yertle putting their feet up to 28 and 11 mm from where the firmware aimed them: their generated legs, taken from URDFs of other proportions (Spot Micro's hips 186 mm apart against the firmware's 207.5, Yertle's coxa 27 mm against 35), are now built to the firmware's dimensions
 
 ## [0.3.0]
 
