@@ -30,7 +30,6 @@
           <body name="front_left_foot_link" pos="0 0 -0.1075">
             <inertial pos="0 0 0" mass="0.1" diaginertia="3.6e-05 3.6e-05 3.6e-05"/>
             <joint name="front_left_foot" pos="0 0 0" axis="0 1 0" range="-2.6 0.1" actuatorfrcrange="-1000 1000" armature="0.01" damping="0.1" frictionloss="0.5"/>
-            <geom size="0.013 0.01 0.065" pos="0 0 -0.05" type="box" contype="0" rgba="0.1 0.1 0.1 1"/>
             <body name="front_left_toe_link" pos="0 0 -0.13">
               <inertial pos="0 0 0" mass="0.05" diaginertia="1.8e-05 1.8e-05 1.8e-05"/>
               <geom size="0.02" pos="0 0 0.02" contype="0" rgba="0 0.75 1 1"/>
@@ -51,7 +50,6 @@
           <body name="front_right_foot_link" pos="0 0 -0.1075">
             <inertial pos="0 0 0" mass="0.1" diaginertia="3.6e-05 3.6e-05 3.6e-05"/>
             <joint name="front_right_foot" pos="0 0 0" axis="0 1 0" range="-2.6 0.1" actuatorfrcrange="-1000 1000" armature="0.01" damping="0.1" frictionloss="0.5"/>
-            <geom size="0.013 0.01 0.065" pos="0 0 -0.05" type="box" contype="0" rgba="0.1 0.1 0.1 1"/>
             <body name="front_right_toe_link" pos="0 0 -0.13">
               <inertial pos="0 0 0" mass="0.05" diaginertia="1.8e-05 1.8e-05 1.8e-05"/>
               <geom size="0.02" pos="0 0 0.02" contype="0" rgba="0 0.75 1 1"/>
@@ -72,7 +70,6 @@
           <body name="rear_left_foot_link" pos="0 0 -0.1075">
             <inertial pos="0 0 0" mass="0.1" diaginertia="3.6e-05 3.6e-05 3.6e-05"/>
             <joint name="rear_left_foot" pos="0 0 0" axis="0 1 0" range="-2.6 0.1" actuatorfrcrange="-1000 1000" armature="0.01" damping="0.1" frictionloss="0.5"/>
-            <geom size="0.013 0.01 0.065" pos="0 0 -0.05" type="box" contype="0" rgba="0.1 0.1 0.1 1"/>
             <body name="rear_left_toe_link" pos="0 0 -0.13">
               <inertial pos="0 0 0" mass="0.05" diaginertia="1.8e-05 1.8e-05 1.8e-05"/>
               <geom size="0.02" pos="0 0 0.02" contype="0" rgba="0 0.75 1 1"/>
@@ -93,7 +90,6 @@
           <body name="rear_right_foot_link" pos="0 0 -0.1075">
             <inertial pos="0 0 0" mass="0.1" diaginertia="3.6e-05 3.6e-05 3.6e-05"/>
             <joint name="rear_right_foot" pos="0 0 0" axis="0 1 0" range="-2.6 0.1" actuatorfrcrange="-1000 1000" armature="0.01" damping="0.1" frictionloss="0.5"/>
-            <geom size="0.013 0.01 0.065" pos="0 0 -0.05" type="box" contype="0" rgba="0.1 0.1 0.1 1"/>
             <body name="rear_right_toe_link" pos="0 0 -0.13">
               <inertial pos="0 0 0" mass="0.05" diaginertia="1.8e-05 1.8e-05 1.8e-05"/>
               <geom size="0.02" pos="0 0 0.02" contype="0" rgba="0 0.75 1 1"/>
