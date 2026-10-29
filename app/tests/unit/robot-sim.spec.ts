@@ -132,11 +132,9 @@ describe('robot simulation', () => {
                     expect(Math.abs(angles[joint] - target), joint).toBeLessThan(MAX_STAND_ERROR)
             })
 
-            // The walk's full stride is 0.8 of a leg's reach on every variant. Yertle, tall and
-            // narrow, tips over its diagonal pairs at more than about half of it, and falls; a
-            // shorter stride for it is the gait's to make.
-            const fullStrideWalks = robot.id !== 'yertle'
-            ;(fullStrideWalks ? it : it.fails)('walks forward', () => {
+            // A full stick strokes at most the Pico's 96 mm by default: Yertle, tall and narrow, fell
+            // tipping over its diagonal pairs at its full 208 mm stride.
+            it('walks forward', () => {
                 sim = create()
                 run(1, controls(ModesEnum.STAND))
                 const start = sim.basePosition()
