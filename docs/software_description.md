@@ -21,6 +21,7 @@ The software runs these FreeRTOS tasks.
 | Service task | Starts WiFi, the access point, mDNS, the camera and the web server, then loops every 100 ms: access point management, periodic broadcasts, telemetry batches | 2 | any |
 | HTTP server task | The ESP-IDF `esp_http_server` task: serves the web app, the camera stream and the WebSocket. Stack of 16 KiB | 5 | any |
 | DNS server task | Captive portal on the access point | 3 | any |
+| TCP/IP task | ESP-IDF's lwIP network stack, kept off the control task's core | 18 | 0 |
 | CSI capture task | Captures JPEG frames from the MIPI CSI camera (ESP32-P4 only) | 6 | 1 |
 
 An mDNS query (priority 3) and the restart sequence (priority 10) each run in a short-lived task of their own.

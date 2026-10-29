@@ -8,6 +8,10 @@ CONFIG_HTTPD_MAX_URI_LEN=1024
 # downloads never block the socket's task on a send (FS_MAX_CHUNK_SIZE)
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=34816
 
+# lwIP's task runs at priority 18 and, unpinned, could preempt the control task (core 1, priority 5) or the sensor task
+# while it holds the I2C bus; on core 0 it stays beside the WiFi driver's task
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
+
 # WiFi driver buffers come from the heap, about 1.6 KB each; on a slow link the default 32 of each held up to
 # 100 KB, which a board without PSRAM does not have, and the next allocation failed
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
