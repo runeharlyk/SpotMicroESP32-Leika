@@ -15,6 +15,7 @@ import {
     WalkGaits
 } from '../../src/lib/platform_shared/message'
 import { builtInClip } from '../../src/lib/animation/robot'
+import { startingInput } from '../../src/lib/stores/model-store'
 
 const repo = path.resolve(__dirname, '../../..')
 const resources = path.join(repo, 'simulation/src/resources')
@@ -66,6 +67,14 @@ const MAX_SETTLE = 0.006
 const MAX_STAND_ERROR = (4 * Math.PI) / 180
 // Walking, each servo tracks its target to within this RMS, one 10 ms control tick's lag included.
 const MAX_TRACKING_ERROR = (3 * Math.PI) / 180
+// Trotting, the body rolls through each diagonal's swing; RMS over the walk.
+const MAX_WALK_ROLL = (5 * Math.PI) / 180
+// A foot lower than this pushes the body: the soft contacts let a loaded foot sink about as far.
+const GROUND = 0.002
+// The body's speed against the speed its feet push for. On their 2 cm foot balls Spot Micro and
+// Yertle walk up to about 16 % faster than that; on 5 mm balls Spot Micro walks within 2 % of it.
+const MIN_PUSHED_SPEED = 0.9
+const MAX_PUSHED_SPEED = 1.25
 
 const cases = ROBOTS.flatMap(robot => robot.controllers.map(controller => ({ robot, controller })))
 
@@ -155,6 +164,66 @@ describe('robot simulation', () => {
                 }
                 for (const [joint, sum] of Object.entries(squared))
                     expect(Math.sqrt(sum / ticks), joint).toBeLessThan(MAX_TRACKING_ERROR)
+            })
+        }
+    )
+
+    // At the app's starting height and step height, on a half stride. The speed asked of the body is
+    // that of the firmware's feet on the ground pushing back, in the body's frame: a stance foot
+    // that slips or a swing foot set down short leaves the body behind it.
+    describe.each(ROBOTS.flatMap(robot => [0.3, 0.6, 1].map(speed => ({ robot, speed }))))(
+        "$robot.label's trot at speed $speed",
+        ({ robot, speed }) => {
+            it('keeps the speed its feet push for, level', () => {
+                const input = (ly: number) =>
+                    ControllerData.create({ ...startingInput(), left: { x: 0, y: ly }, speed })
+                const firmware = robot.controllers.find(controller => controller.id === 'firmware')!
+                sim = new RobotSim(mujoco, SCENES[robot.id](), firmware.create())
+                const motion = new FirmwareMotion(robot.variant)
+                motion.setMode(ModesEnum.STAND)
+                motion.setGait(WalkGaits.TROT)
+                motion.handleInput(input(0))
+                const frame = (mode: ModesEnum, ly: number): SimControls => ({
+                    input: input(ly),
+                    mode,
+                    gait: WalkGaits.TROT,
+                    imu: [0, 0]
+                })
+                const tick = () => {
+                    sim!.step(0.01)
+                    motion.update(0.01, [0, 0])
+                }
+                sim.setControls(frame(ModesEnum.STAND, 0))
+                for (let t = 0; t < 100; t++) tick()
+                sim.setControls(frame(ModesEnum.WALK, 0.5))
+                motion.setMode(ModesEnum.WALK)
+                motion.handleInput(input(0.5))
+                for (let t = 0; t < 150; t++) tick()
+
+                const [fx, fy] = robot.forward
+                // How far the body's left side rises per metre across: the sine of its roll.
+                const rollSine = ([w, x, y, z]: number[]) =>
+                    2 * (x * z - w * y) * -fy + 2 * (y * z + w * x) * fx
+                const start = sim.basePosition()
+                let previous = motion.body.feet.map(foot => [...foot])
+                let pushed = 0
+                let rollSquared = 0
+                const ticks = 300
+                for (let t = 0; t < ticks; t++) {
+                    tick()
+                    const pushes = motion.body.feet.flatMap(([x, y], leg) =>
+                        y < GROUND && previous[leg][1] < GROUND ? [previous[leg][0] - x] : []
+                    )
+                    pushed += pushes.reduce((sum, push) => sum + push, 0) / pushes.length
+                    previous = motion.body.feet.map(foot => [...foot])
+                    rollSquared += rollSine(sim.baseQuaternion()) ** 2
+                }
+                const end = sim.basePosition()
+                const walked = (end[0] - start[0]) * fx + (end[1] - start[1]) * fy
+                expect(sim.hasFallen()).toBe(false)
+                expect(walked / pushed).toBeGreaterThan(MIN_PUSHED_SPEED)
+                expect(walked / pushed).toBeLessThan(MAX_PUSHED_SPEED)
+                expect(Math.asin(Math.sqrt(rollSquared / ticks))).toBeLessThan(MAX_WALK_ROLL)
             })
         }
     )
