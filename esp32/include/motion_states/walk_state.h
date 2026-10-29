@@ -65,10 +65,6 @@ struct GaitTuning {
 // a full slider stepped before: slower, the body tips about the diagonal pair it stands on.
 inline constexpr float CRAWL_CADENCE = 0.5f, CRAWL_DUTY = 0.85f, TROT_CADENCE = 4, TROT_DUTY = 0.75f;
 
-// The share of the body length the same side's front and rear feet keep between them where their swings reach
-// furthest, which a variant's default stride keeps (WalkState::defaultTuning).
-inline constexpr float SIDE_FEET_GAP_SHARE = 0.15f;
-
 // AUTO asks the body for the stick's share of the trot's top speed, whichever gait walks it: the crawl walks
 // autoCrawlStroke() (about 9 at the defaults) times the share of the trot's stroke the stick asks, where at the same
 // stroke the crawl walked that much slower and AUTO's swap changed the speed by as much. AUTO picks the gait from that
@@ -193,16 +189,17 @@ class WalkState : public MotionState {
     }
 
     /**
-     * A gait's schedule by default. Its stride keeps the same side's front and rear feet SIDE_FEET_GAP_SHARE of the
-     * body length apart where their swings reach furthest, SWING_OVERSHOOT half strokes past their spots: the full-size
-     * robot and the Yertle, whose legs are long for their bodies, step about 0.72 of max_step_length, where a full
-     * stick put a front foot's swing past the rear foot's; the Pico steps all of it.
+     * A gait's schedule by default. A full stick steps at most the Pico's max_step_length, 96 mm, which the Pico walks
+     * whole: the full-size robot and the Yertle, whose max_step_length is 0.8 of their longer legs, step about half of
+     * theirs. In the app's simulation, its foot contacts and servos fixed, the Yertle trotting at a 0.5 stick of its
+     * 208 mm (104 mm) walked and at 0.6 (125 mm) or more fell in 5 or 6 of 6 cadences, tipping about its planted
+     * diagonal while a pair swung; the full-size robot rocked 6.7 to 9.2 degrees in roll and pitch at its full 176 mm
+     * and kept under 0.8 degrees at half of it.
      * Out of line, so every caller gets the same float: inlined under -Ofast, two callers rounded it differently, and
      * a default a client read back no longer matched it.
      */
     [[gnu::noinline]] static GaitTuning defaultTuning(WALK_GAIT gait, const KinConfig &config) {
-        const float stride =
-            std::min(1.f, (1 - SIDE_FEET_GAP_SHARE) * config.L / (SWING_OVERSHOOT * config.max_step_length));
+        const float stride = std::min(1.f, KIN_CONFIG_SPOTMICRO_ESP32_MINI.max_step_length / config.max_step_length);
         return gait == WALK_GAIT::CRAWL ? GaitTuning {stride, CRAWL_DUTY, CRAWL_CADENCE}
                                         : GaitTuning {stride, TROT_DUTY, TROT_CADENCE};
     }

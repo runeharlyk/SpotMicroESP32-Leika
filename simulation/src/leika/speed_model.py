@@ -41,10 +41,8 @@ GEOMETRY = {
 }
 # Yertle's knee servo turns with its femur (KinConfig::kneeFollowsFemur).
 KNEE_FOLLOWS_FEMUR = {"SPOTMICRO_YERTLE"}
-# walk_state.h's schedules by default, cycles per second at a full speed slider and duty, and the share of the body
-# length a variant's default stride keeps between the same side's feet where their swings reach furthest.
+# walk_state.h's schedules by default, cycles per second at a full speed slider and duty.
 SCHEDULES = {Gait.TROT: (4.0, 0.75), Gait.CRAWL: (0.5, 0.85)}
-SIDE_FEET_GAP_SHARE = 0.15
 STEP_DEPTH = 0.002
 TROT_OFFSETS = (0.0, 0.5, 0.5, 0.0)
 CRAWL_OFFSETS = (0.25, 0.75, 0.5, 0.0)  # WalkState::set_mode_crawl's default order
@@ -111,10 +109,9 @@ class GaitSettings:
 
 
 def default_tuning(variant: str, gait: Gait) -> GaitTuning:
-    """WalkState::defaultTuning: the stride keeps the same side's front and rear feet SIDE_FEET_GAP_SHARE of the body
-    length apart where their swings reach SWING_OVERSHOOT half strokes past their spots."""
-    length = GEOMETRY[variant][4]
-    stride = min(1.0, (1 - SIDE_FEET_GAP_SHARE) * length / (SWING_OVERSHOOT * max_step_length(variant)))
+    """WalkState::defaultTuning: a full stick steps at most the Pico's max_step_length, so the larger variants about
+    half of theirs."""
+    stride = min(1.0, max_step_length("SPOTMICRO_ESP32_MINI") / max_step_length(variant))
     cadence, duty = SCHEDULES[gait]
     return GaitTuning(stride, duty, cadence)
 

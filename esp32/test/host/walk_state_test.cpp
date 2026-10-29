@@ -462,37 +462,29 @@ struct Walker {
 constexpr CommandMsg FORWARD {0, 1, 0, 0, 0.7f, 0.5f, 0.5f}, HALF_FORWARD {0, 0.5f, 0, 0, 0.7f, 0.5f, 0.5f},
     STILL {0, 0, 0, 0, 0.7f, 0.5f, 0.5f};
 
-// The full-size robot's and the Yertle's legs are long for their bodies: at a full stick of max_step_length the swing
-// of a front foot, which reaches SWING_OVERSHOOT half strokes past its spot, went behind where the rear foot's swing
-// reaches forward, on either side. Their default stride keeps the two paths SIDE_FEET_GAP_SHARE of the body length
-// apart, and the Pico, whose paths kept 18 % apart, walks as before.
-static void aDefaultStrideKeepsTheSameSidesFeetPathsApart() {
+// A full stick strokes max_step_length, 0.8 of the leg's reach: 176 mm on the full-size robot and 208 mm on the
+// Yertle, whose trots in the simulation rocked and fell at it. By default a full stick strokes the Pico's 96 mm on
+// every variant: about half the larger ones' (the Yertle walked 104 mm and fell from 125 mm), and all of the Pico's,
+// which walks as before. The whole stroke, as the reach bound leaves a full forward trot at the app's settings.
+static void aFullStickStepsThePicosStepByDefault() {
     const KinematicsVariant variants[] = {socket_message_KinematicsVariant_SPOTMICRO_ESP32,
                                           socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI,
                                           socket_message_KinematicsVariant_SPOTMICRO_YERTLE};
+    const float picoStep = KIN_CONFIG_SPOTMICRO_ESP32_MINI.max_step_length;
     for (const KinematicsVariant variant : variants) {
         const KinConfig &config = *kinConfigFor(variant);
         Walker walker(config);
-        // Per side, the rearmost the front foot gets and the foremost the rear foot does.
-        float frontRearmost[2] = {INFINITY, INFINITY}, rearForemost[2] = {-INFINITY, -INFINITY};
         walker.hold(FORWARD, 300);
-        walker.hold(FORWARD, 200, [&] {
-            for (int side = 0; side < 2; side++) {
-                frontRearmost[side] = std::min(frontRearmost[side], walker.body.feet[side][0]);
-                rearForemost[side] = std::max(rearForemost[side], walker.body.feet[2 + side][0]);
-            }
-        });
         const float stride = walker.walk.tuning(WALK_GAIT::TROT).stride;
-        const float gap = std::min(frontRearmost[0] - rearForemost[0], frontRearmost[1] - rearForemost[1]);
-        std::printf("%s: default stride %.3f, the same side's feet paths %.1f mm (%.0f %% of the body) apart\n",
-                    variantName(variant), stride, gap * 1000, 100 * gap / config.L);
+        std::printf("%s: default stride %.3f of %.0f mm, a full stick strokes %.1f mm\n", variantName(variant), stride,
+                    config.max_step_length * 1000, walker.walk.steps().step_x * walker.walk.strokeShare() * 1000);
         CHECK(walker.walk.tuning(WALK_GAIT::CRAWL).stride == stride);
-        CHECK(std::fabs(walker.walk.steps().step_x - stride * config.max_step_length) < 1e-4f);
-        CHECK(gap >= (SIDE_FEET_GAP_SHARE - 0.005f) * config.L);
+        CHECK(std::fabs(walker.walk.steps().step_x - picoStep) < 1e-4f);
+        CHECK(walker.walk.strokeShare() == 1);
         if (variant == socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI)
             CHECK(stride == 1);
         else
-            CHECK(stride < 0.75f);
+            CHECK(stride < 0.6f);
     }
 }
 
@@ -564,7 +556,7 @@ static void aDutyTunedStandingStillIsTakenAtOnce() {
 }
 
 int main() {
-    aDefaultStrideKeepsTheSameSidesFeetPathsApart();
+    aFullStickStepsThePicosStepByDefault();
     aStrideTunedMidWalkEasesIn();
     aDutyTunedMidWalkMovesNoFootAtOnce();
     aDutyTunedStandingStillIsTakenAtOnce();

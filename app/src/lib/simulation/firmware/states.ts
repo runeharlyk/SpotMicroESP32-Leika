@@ -1,4 +1,4 @@
-import type { KinConfig } from './kin-config'
+import { kinConfig, type KinConfig } from './kin-config'
 import { CriticalDamper } from './critical-damper'
 import { BodyState, DEG2RAD_F, RAD2DEG_F, inverseKinematics } from './kinematics'
 import { DEFAULT_SERVO_SUPPLY_VOLTS, servoSpeedLimit, walkJointSpeedCap } from '$lib/servo-speed'
@@ -282,21 +282,17 @@ export interface GaitTuning {
     cadence: number
 }
 
-// The schedules' defaults (walk_state.h): each gait's cadence and duty, and the share of the body length a variant's
-// default stride keeps between the same side's feet where their swings reach furthest.
+// The schedules' defaults (walk_state.h): each gait's cadence and duty, and the longest step a full stick takes by
+// default, the Pico's max step length.
 const CRAWL_CADENCE = 0.5
 const CRAWL_DUTY = f32(0.85)
 const TROT_CADENCE = 4
 const TROT_DUTY = 0.75
-const SIDE_FEET_GAP_SHARE = f32(0.15)
+const DEFAULT_STEP_LENGTH = f32(kinConfig('SPOTMICRO_ESP32_MINI').maxStepLength)
 
 /** WalkState::defaultTuning (walk_state.h): a gait's schedule on this variant by default. */
 const defaultTuning = (crawl: boolean, cfg: KinConfig): GaitTuning => {
-    const reach = f32(
-        f32(f32(1 - SIDE_FEET_GAP_SHARE) * f32(cfg.L)) /
-            f32(f32(SWING_OVERSHOOT) * f32(cfg.maxStepLength))
-    )
-    const stride = Math.min(1, reach)
+    const stride = Math.min(1, f32(DEFAULT_STEP_LENGTH / f32(cfg.maxStepLength)))
     return crawl ?
             { stride, standRatio: CRAWL_DUTY, cadence: CRAWL_CADENCE }
         :   { stride, standRatio: TROT_DUTY, cadence: TROT_CADENCE }
