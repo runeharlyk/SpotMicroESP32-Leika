@@ -1227,9 +1227,9 @@ void serviceLoopEntry(void *) {
         const bool listening = anyTelemetrySubscribers();
         telemetry.setRecording(listening);
         if (!listening) telemetry.discardUnsent();
-        static socket_message_TelemetryBatch batch;
+        static InPsram<socket_message_TelemetryBatch> batch;  // some 3.6 KB (utils/psram.h)
         static uint32_t batchesSent = 0, batchesFailed = 0;
-        while (telemetry.takeBatch(batch)) (emitTelemetry(batch) ? batchesSent : batchesFailed)++;
+        while (telemetry.takeBatch(*batch)) (emitTelemetry(*batch) ? batchesSent : batchesFailed)++;
         EXECUTE_EVERY_N_MS(1000, {
             if (telemetry.recording()) {
                 socket_message_TelemetryNetwork network = socket_message_TelemetryNetwork_init_zero;
