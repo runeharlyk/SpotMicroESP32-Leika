@@ -375,6 +375,8 @@
                     <th>I<sup>2</sup>C device</th>
                     <th>NACKs</th>
                     <th>Timeouts</th>
+                    <th>Longest bus hold</th>
+                    <th>Holds over 2 ms</th>
                 </tr>
             </thead>
             <tbody>
@@ -383,6 +385,8 @@
                         <td>0x{device.address.toString(16).padStart(2, '0')}</td>
                         <td>{device.nacks}</td>
                         <td>{device.timeouts}</td>
+                        <td>{(device.longestHoldUs / 1000).toFixed(1)} ms</td>
+                        <td>{device.longHolds}</td>
                     </tr>
                 {/each}
             </tbody>

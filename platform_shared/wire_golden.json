@@ -633,7 +633,9 @@
     "socket_message.I2CDeviceErrors": {
       "address": 1,
       "nacks": 2,
-      "timeouts": 3
+      "timeouts": 3,
+      "longest_hold_us": 4,
+      "long_holds": 5
     },
     "socket_message.I2CScanData": {
       "devices": 1

@@ -123,17 +123,26 @@ class I2CBus {
         return devices;
     }
 
-    struct DeviceErrors {
+    // Longer than any one transfer here takes at 400 kHz, the longest being the servo burst's 1.6 ms: a longer hold was
+    // preempted, stretched or ran into a timeout.
+    static constexpr int64_t LONG_HOLD_US = 2000;
+
+    struct DeviceStats {
         uint8_t address;
         uint32_t nacks;
         uint32_t timeouts;
+        // The longest a transfer with the device held the bus, from taking the lock to giving it back, and how many
+        // transfers held it longer than LONG_HOLD_US.
+        uint32_t longestHoldUs;
+        uint32_t longHolds;
     };
 
-    // Every device the bus has transferred with since boot, in address order, with its failed transfers.
-    std::vector<DeviceErrors> errors() {
+    // Every device the bus has transferred with since boot, in address order, with its failed transfers and holds.
+    std::vector<DeviceStats> deviceStats() {
         Lock lock(_mutex);
-        std::vector<DeviceErrors> devices;
-        for (const auto &[address, counts] : _errors) devices.push_back({address, counts.nacks, counts.timeouts});
+        std::vector<DeviceStats> devices;
+        for (const auto &[address, counts] : _counts)
+            devices.push_back({address, counts.nacks, counts.timeouts, counts.longestHoldUs, counts.longHolds});
         return devices;
     }
 
@@ -173,16 +182,18 @@ class I2CBus {
     uint32_t _freq = 100000;
     bool _initialized = false;
 
-    struct ErrorCounts {
+    struct DeviceCounts {
         uint32_t nacks = 0;
         uint32_t timeouts = 0;
+        uint32_t longestHoldUs = 0;
+        uint32_t longHolds = 0;
     };
 
     SemaphoreHandle_t _mutex;
     i2c_master_bus_handle_t _bus = NULL;
     std::map<uint8_t, i2c_master_dev_handle_t> _devices;
     // Kept across restarts of the bus, as the analytics count since boot.
-    std::map<uint8_t, ErrorCounts> _errors;
+    std::map<uint8_t, DeviceCounts> _counts;
     int64_t _nextRecoveryUs = 0;
     uint32_t _recoveries = 0;
 
@@ -190,6 +201,7 @@ class I2CBus {
     esp_err_t transfer(uint8_t addr, Transfer &&run, Timing *timing = nullptr) {
         const int64_t requested = timing ? esp_timer_get_time() : 0;
         Lock lock(_mutex);
+        const int64_t locked = esp_timer_get_time();
         i2c_master_dev_handle_t device;
         esp_err_t err = deviceAt(addr, device);
         if (err != ESP_OK) return err;
@@ -197,7 +209,13 @@ class I2CBus {
         err = run(device);
         if (timing) *timing = {start - requested, esp_timer_get_time() - start};
         if (err != ESP_OK) afterFailure(addr, start, err);
+        countHold(_counts[addr], esp_timer_get_time() - locked);
         return err;
+    }
+
+    static void countHold(DeviceCounts &counts, int64_t heldUs) {
+        counts.longestHoldUs = std::max<uint32_t>(counts.longestHoldUs, heldUs);
+        if (heldUs > LONG_HOLD_US) counts.longHolds++;
     }
 
     /**
@@ -214,7 +232,7 @@ class I2CBus {
         const bool spentTimeout = now - startUs >= (TIMEOUT_MS - portTICK_PERIOD_MS) * 1000LL;
         const bool sdaHeld = gpio_get_level(_sda) == 0;
         const bool sclHeld = gpio_get_level(_scl) == 0;
-        ErrorCounts &counts = _errors[addr];
+        DeviceCounts &counts = _counts[addr];
         if (err == ESP_ERR_TIMEOUT || spentTimeout || sdaHeld || sclHeld) counts.timeouts++;
         else counts.nacks++;
         // A held SCL is a device stretching the clock, or one without power clamping both lines: no pulses free it.
@@ -267,7 +285,7 @@ class I2CBus {
         esp_err_t err = i2c_master_bus_add_device(_bus, &dev_cfg, &device);
         if (err != ESP_OK) return err;
         _devices[addr] = device;
-        _errors.try_emplace(addr);
+        _counts.try_emplace(addr);
         return ESP_OK;
     }
 };
