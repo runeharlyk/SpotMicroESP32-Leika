@@ -100,6 +100,16 @@ class GaitTuning:
     cadence: float = 0.0
 
 
+@dataclass(frozen=True)
+class GaitSettings:
+    """The robot's gait settings: the trot's and the crawl's schedules, each field as the gait walks it."""
+    trot: GaitTuning
+    crawl: GaitTuning
+
+    def of(self, gait: Gait) -> GaitTuning:
+        return self.crawl if gait is Gait.CRAWL else self.trot
+
+
 def default_tuning(variant: str, gait: Gait) -> GaitTuning:
     """WalkState::defaultTuning: the stride keeps the same side's front and rear feet SIDE_FEET_GAP_SHARE of the body
     length apart where their swings reach SWING_OVERSHOOT half strokes past their spots."""
@@ -107,6 +117,26 @@ def default_tuning(variant: str, gait: Gait) -> GaitTuning:
     stride = min(1.0, (1 - SIDE_FEET_GAP_SHARE) * length / (SWING_OVERSHOOT * max_step_length(variant)))
     cadence, duty = SCHEDULES[gait]
     return GaitTuning(stride, duty, cadence)
+
+
+def default_settings(variant: str) -> GaitSettings:
+    return GaitSettings(default_tuning(variant, Gait.TROT), default_tuning(variant, Gait.CRAWL))
+
+
+# settings/gait_settings.h's ranges: a field is 0, its default, or within its gait's range.
+STRIDE_RANGE, CADENCE_RANGE = (0.2, 1.0), (0.25, 6.0)
+STAND_RATIO_RANGES = {Gait.TROT: (0.5, 0.9), Gait.CRAWL: (0.8, 0.95)}
+
+
+def refusal(gait: Gait, tuning: GaitTuning) -> str | None:
+    """GaitSettings_refusal: why the robot refuses this tuning of the gait, in its words, or None."""
+    name = gait.name.capitalize()
+    fields = (("stride", STRIDE_RANGE, ""), ("stand ratio", STAND_RATIO_RANGES[gait], ""),
+              ("cadence", CADENCE_RANGE, " cycles/s"))
+    for (field, (low, high), unit), value in zip(fields, (tuning.stride, tuning.stand_ratio, tuning.cadence)):
+        if value != 0 and not low <= value <= high:  # a NaN is in no range
+            return f"{name} {field} must be {low:g} to {high:g}{unit}"
+    return None
 
 
 def tuned(variant: str, gait: Gait, tuning: GaitTuning | None = None) -> GaitTuning:

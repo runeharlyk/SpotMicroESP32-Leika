@@ -20,7 +20,7 @@ import numpy as np
 
 from ...proto import api_pb2, message_pb2 as pb
 from ...robot.firmware_gait import (DEFAULT_FEET, FIRMWARE_FEET, STAND_HEIGHT, TROT, VARIANT, BodyState, GaitController,
-                                    GaitState, gait_action, set_mode)
+                                    GaitState, gait_action, set_mode, tune)
 from ...robot.stand_compensation import MODEL_TO_REP, StandCompensation, apply_firmware_attitude, imu_roll_pitch
 from ...robot.firmware_goal import Goal, GoalController, GoalState
 from ...robot.firmware_odometry import BodyStep, FusedOdometry, KinematicOdometry
@@ -68,6 +68,8 @@ class SimBackend:
         self._held_pwm = None  # while a raw PWM holds the servos, as ServoController's PWM state
         self._gait = GaitState()
         set_mode(self._gait, TROT)
+        self._gait_settings = speed_model.default_settings(VARIANT)
+        self._requested = ZERO
         self._controller = GaitController(supply_volts)
         self._body = BodyState()
         self._levelling = StandCompensation()
@@ -75,7 +77,7 @@ class SimBackend:
         self._gyro_rate = 0.0
         self._goal = GoalController()
         self._mode = Mode.REST
-        self._top = speed_model.max_velocity(VARIANT, Gait.TROT, STAND_HEIGHT, supply_volts)
+        self._top = speed_model.max_velocity(VARIANT, Gait.TROT, STAND_HEIGHT, supply_volts, self._gait_settings.trot)
         self._sticks = NO_STICKS
         self._t = 0.0
         self._ticks = 0
@@ -185,7 +187,7 @@ class SimBackend:
             if self._mode not in (Mode.STAND, Mode.WALK):
                 raise RobotError(f"the robot is {self._mode.name}: a goal starts from STAND or WALK")
             # As MotionService::goalMove, at the speeds a full stick commands (WalkState::stanceRate).
-            linear, angular = speed_model.per_stick(VARIANT, Gait.TROT)
+            linear, angular = speed_model.per_stick(VARIANT, Gait.TROT, self._gait_settings.trot)
             self._goal = GoalController()
             self._goal.start(goal, linear, angular)
             self._mode = Mode.WALK
@@ -227,7 +229,7 @@ class SimBackend:
             raise RobotError(f"the simulation models the trot only, not {gait.name}")
         with self._lock:
             self._cancel_goal()
-            set_mode(self._gait, TROT)
+            set_mode(self._gait, TROT, self._gait_settings.trot)
 
     def set_height(self, height: float) -> None:
         """The simulated gait stands at the one height the client defaults to (firmware_gait.STAND_HEIGHT)."""
@@ -239,7 +241,9 @@ class SimBackend:
         top = self.max_velocity()
         clamp = lambda value, limit: max(-limit, min(limit, value))
         commanded = Velocity(clamp(velocity.vx, top.vx), clamp(velocity.vy, top.vy), clamp(velocity.yaw_rate, top.yaw_rate))
-        sticks = speed_model.sticks_for(VARIANT, Gait.TROT, commanded, STAND_HEIGHT, self._supply_volts)
+        sticks = speed_model.sticks_for(VARIANT, Gait.TROT, commanded, STAND_HEIGHT, self._supply_volts,
+                                        self._gait_settings.trot)
+        self._requested = velocity
         with self._lock:
             # As the app's sticks: centred ones leave a goal its own, any other takes over.
             if self._goal.running:
@@ -320,6 +324,28 @@ class SimBackend:
             self._batches += 1
             self._telemetry(pb.Message(telemetry_batch=self._batch).SerializeToString(), t_us)
             self._batch = pb.TelemetryBatch()
+
+    # --- the gait settings, as the firmware stores them ------------------------------------------------------------
+    def gait_settings(self) -> speed_model.GaitSettings:
+        return self._gait_settings
+
+    def set_gait_settings(self, trot: speed_model.GaitTuning | None,
+                          crawl: speed_model.GaitTuning | None) -> speed_model.GaitSettings:
+        """As the robot stores them: refused whole with its reason, a gait left out keeping its, a field of 0 its
+        default; the walk takes the trot's from the next tick, easing it in mid-walk (firmware_gait.tune)."""
+        written = {Gait.TROT: trot, Gait.CRAWL: crawl}
+        for gait, tuning in written.items():
+            if tuning is not None and (reason := speed_model.refusal(gait, tuning)):
+                raise RobotError(f"the robot refused the request: 400 {reason}")
+        stored = {gait: self._gait_settings.of(gait) if tuning is None else speed_model.tuned(VARIANT, gait, tuning)
+                  for gait, tuning in written.items()}
+        with self._lock:
+            self._gait_settings = speed_model.GaitSettings(stored[Gait.TROT], stored[Gait.CRAWL])
+            tune(self._gait, self._gait_settings.trot)
+            self._top = speed_model.max_velocity(VARIANT, Gait.TROT, STAND_HEIGHT, self._supply_volts,
+                                                 self._gait_settings.trot)
+        self.set_velocity(self._requested)  # the same velocity takes other sticks at another stride or cadence
+        return self._gait_settings
 
     # --- the servos, as RealBackend reaches them -------------------------------------------------------------------
     def servo_settings(self) -> ServoSetup:

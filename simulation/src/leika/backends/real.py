@@ -38,7 +38,8 @@ GOAL_START_S = 3.0  # the control task takes a goal within a tick: this long wit
 GOAL_MARGIN_S = 2.0  # waited beyond the robot's own timeout for the goal's end
 RECORDED = ("telemetry_header", "telemetry_batch", "telemetry_network", "goal_status")  # as record.py keeps them
 # The settings groups read from their state topics, by group.
-STORED_SETTINGS = {"servo_settings": "stored_servo_settings", "peripheral_settings": "stored_peripheral_settings"}
+STORED_SETTINGS = {"servo_settings": "stored_servo_settings", "peripheral_settings": "stored_peripheral_settings",
+                   "gait_settings": "stored_gait_settings"}
 
 
 def _tag(name: str) -> int:
@@ -89,6 +90,12 @@ class RealBackend:
             # Firmware from before the settings topics, and from before the setting, reports no supply: the default.
             stored = self._stored("servo_settings").supply_voltage if self._features.settings_topics else 0
             self._supply_volts = stored or speed_model.DEFAULT_SUPPLY_VOLTS
+            # The gait settings set the stroke and the cadence a stick walks: followed for as long as the link is up,
+            # so the speed model walks a change another client stores too. Firmware from before them walks the
+            # defaults.
+            if self._features.gait_settings:
+                self._subscribed.add(STORED_SETTINGS["gait_settings"])
+                self._stored("gait_settings")
             # A USB-serial chip's port reaches the console UART, which answers requests but streams nothing.
             hint = " (driving and telemetry need the board's native USB port)" if is_serial_port(self._target) else ""
             self._wait(lambda: self._tick is not None, MODE_TIMEOUT_S, "no telemetry from the robot" + hint)
@@ -254,8 +261,10 @@ class RealBackend:
             self._run(self._answered(), REQUEST_TIMEOUT_S + 1)
 
     def _stored(self, group: str):
-        """A settings group as the robot stores it (`servo_settings`, `peripheral_settings`): the value its topic's
-        subscribe is answered with, the subscription ended once that answer is in."""
+        """A settings group as the robot stores it (`servo_settings`, `peripheral_settings`, `gait_settings`): the value
+        its topic's subscribe is answered with, the subscription ended once that answer is in unless it is followed."""
+        if group == "gait_settings" and not self._features.gait_settings:
+            raise RobotError("the robot's firmware is older than the gait settings: update it to tune its gaits")
         if not self._features.settings_topics:
             raise RobotError(f"the robot's firmware is older than the settings topics: update it to read its "
                              f"{group.replace('_', ' ')}")
@@ -304,12 +313,42 @@ class RealBackend:
 
     def set_velocity(self, velocity: Velocity) -> Velocity:
         self._requested = velocity
-        self._sticks = speed_model.sticks_for(self._variant, self._gait, velocity, self._height, self._supply_volts)
+        tuning = self._tuning()
+        self._sticks = speed_model.sticks_for(self._variant, self._gait, velocity, self._height, self._supply_volts,
+                                              tuning)
         self._run(self._send_input(), REQUEST_TIMEOUT_S)
-        return speed_model.velocity_of(self._variant, self._gait, self._sticks, self._height, self._supply_volts)
+        return speed_model.velocity_of(self._variant, self._gait, self._sticks, self._height, self._supply_volts,
+                                       tuning)
 
     def max_velocity(self) -> Velocity:
-        return speed_model.max_velocity(self._variant, self._gait, self._height, self._supply_volts)
+        return speed_model.max_velocity(self._variant, self._gait, self._height, self._supply_volts, self._tuning())
+
+    def _tuning(self) -> speed_model.GaitTuning | None:
+        """The gait's schedule as the robot last reported it, or None, the defaults, for firmware from before it."""
+        with self._changed:
+            stored = self._stored_heard.get(STORED_SETTINGS["gait_settings"])
+        return None if stored is None else _gait_settings(stored).of(self._gait)
+
+    def gait_settings(self) -> speed_model.GaitSettings:
+        """Each gait's stride, stand ratio and cadence as the robot walks them, from their topic."""
+        return _gait_settings(self._stored("gait_settings"))
+
+    def set_gait_settings(self, trot: speed_model.GaitTuning | None,
+                          crawl: speed_model.GaitTuning | None) -> speed_model.GaitSettings:
+        """Stores the gaits given, a gait left out keeping its, and walks the velocity asked for at them; a value out
+        of its range is refused with the robot's reason."""
+        if not self._features.gait_settings:
+            raise RobotError("the robot's firmware is older than the gait settings: update it to tune its gaits")
+        settings = api_pb2.GaitSettings()
+        for gait, tuning in (("trot", trot), ("crawl", crawl)):
+            if tuning is not None:
+                getattr(settings, gait).CopyFrom(api_pb2.GaitParameters(
+                    stride=tuning.stride, stand_ratio=tuning.stand_ratio, cadence=tuning.cadence))
+        reply = self.request(pb.CorrelationRequest(gait_settings=settings))
+        with self._changed:
+            self._stored_heard[STORED_SETTINGS["gait_settings"]] = reply.gait_settings
+        self.set_velocity(self._requested)  # the same velocity takes other sticks at another stride or cadence
+        return _gait_settings(reply.gait_settings)
 
     def state(self) -> RobotState:
         with self._changed:
@@ -491,6 +530,13 @@ class RealBackend:
                 self._changed.wait(left)
         if self._error is not None:
             raise self._error
+
+
+def _gait_settings(stored: api_pb2.GaitSettings) -> speed_model.GaitSettings:
+    def tuning(gait: api_pb2.GaitParameters) -> speed_model.GaitTuning:
+        return speed_model.GaitTuning(gait.stride, gait.stand_ratio, gait.cadence)
+
+    return speed_model.GaitSettings(tuning(stored.trot), tuning(stored.crawl))
 
 
 def _target(status: pb.GoalStatus) -> str:

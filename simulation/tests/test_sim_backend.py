@@ -116,3 +116,20 @@ def test_a_recording_holds_every_tick_of_its_block_as_the_robot_reported_it(sim,
     assert ticks["pwm"][-1] == pytest.approx(pwm)
     assert (ticks["odometry_x"][-1], np.degrees(ticks["odometry_yaw"][-1])) == pytest.approx((odometry.x, odometry.yaw),
                                                                                              abs=1e-5)
+
+
+# The simulation stores the gait settings as the robot does: a tuned trot walks a velocity at its stride and cadence,
+# measured on the simulated walk too, and a value out of range is refused with the firmware's reason.
+def test_the_gait_settings_tune_the_simulated_trot(sim):
+    sim.set_mode(Mode.WALK)
+    sim.set_velocity(Velocity(0.03, 0, 0))
+    default_sticks = sim._sticks
+    tuned = sim.set_gait_settings(speed_model.GaitTuning(stride=0, stand_ratio=0.7, cadence=2), None)
+    assert tuned.trot == speed_model.GaitTuning(1.0, 0.7, 2.0)
+    assert tuned.crawl == speed_model.default_tuning(speed_model.known_variant("SPOTMICRO_ESP32_MINI"), Gait.CRAWL)
+    assert sim._sticks.ly > 1.5 * default_sticks.ly
+    sim.sleep(1.0)
+    assert (sim._gait.stand_frac, sim._gait.speed_factor) == pytest.approx((0.7, 2.0), abs=1e-3)
+    with pytest.raises(RobotError, match="Trot stand ratio must be 0.5 to 0.9"):
+        sim.set_gait_settings(speed_model.GaitTuning(stand_ratio=0.95), None)
+    assert sim.gait_settings() == tuned

@@ -10,8 +10,9 @@ import numpy as np
 from ...proto import message_pb2 as pb
 from ..constants import Gait, Mode
 
-if TYPE_CHECKING:  # joint_scale reaches this module through the speed model
+if TYPE_CHECKING:  # joint_scale and the speed model reach this module
     from ..joint_scale import ServoSetup
+    from ..speed_model import GaitSettings, GaitTuning
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,8 @@ class Backend(Protocol):
     @property
     def features(self) -> pb.FeaturesDataResponse: ...  # what the robot reported about itself on connecting
     def servo_settings(self) -> ServoSetup: ...
+    def gait_settings(self) -> GaitSettings: ...
+    def set_gait_settings(self, trot: GaitTuning | None, crawl: GaitTuning | None) -> GaitSettings: ...
     def servo_output(self) -> tuple[np.ndarray, np.ndarray]: ...  # the last write's angles (degrees) and PWMs
     def set_servo_pwm(self, channel: int, pwm: int) -> None: ...  # ServoPWMData: one channel, or every joint's for -1
     # Hands sink(frame, host_us) every frame a recording keeps (record.py's: the header, the telemetry batches, the

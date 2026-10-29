@@ -5,13 +5,15 @@ import hashlib
 import math
 import re
 import time
+from dataclasses import astuple
 
 import numpy as np
 import pytest
 
 from fake_robot import FakeRobot
 from src.leika import (
-    Gait, GoalCancelled, Mode, Odometry, Robot, RobotDisconnected, RobotError, RobotTimeout, UnknownVariant,
+    Gait, GaitTuning, GoalCancelled, Mode, Odometry, Robot, RobotDisconnected, RobotError, RobotTimeout,
+    UnknownVariant,
 )
 from src.leika import link
 from src.leika.backends.base import Velocity
@@ -247,6 +249,54 @@ def test_the_settings_are_read_from_their_topics(make_fake):
     assert list(fake.peripheral_settings.imu.mag_offset) == [1.0, 2.0, 3.0]
 
 
+def _floats(settings):
+    """The gait settings as the robot's floats, the trot's then the crawl's."""
+    return (*astuple(settings.trot), *astuple(settings.crawl))
+
+
+# The gait settings set the stroke and the cadence a stick walks: the client follows them from their topic for as long
+# as it is connected and walks a velocity at them, re-sending the sticks when it stores new ones; the robot's refusal
+# reaches the caller with its reason, and the settings stay.
+def test_the_gait_settings_are_followed_and_walked(robot, fake):
+    variant, wanted = "SPOTMICRO_ESP32_MINI", Velocity(0.03, 0.0, 0.0)
+    assert _floats(robot.gait_settings()) == pytest.approx(_floats(speed_model.default_settings(variant)))
+    assert pb.Message.DESCRIPTOR.fields_by_name["stored_gait_settings"].number in fake.subscribed
+    robot.stand()
+    robot.set_velocity(wanted.vx, wanted.vy, wanted.yaw_rate)
+
+    slower = GaitTuning(stride=0, stand_ratio=0, cadence=2)
+    stored = robot.set_gait_settings(trot=slower)
+    assert _floats(stored) == pytest.approx((1, 0.75, 2, *astuple(speed_model.default_tuning(variant, Gait.CRAWL))))
+    written = [m.correlation_request.gait_settings for _, m in fake.received
+               if m.WhichOneof("message") == "correlation_request" and m.correlation_request.HasField("gait_settings")]
+    assert len(written) == 1 and written[0].HasField("trot") and not written[0].HasField("crawl")
+    sticks = speed_model.sticks_for(variant, Gait.TROT, wanted, 0.7, tuning=stored.trot)
+    assert sticks.ly > 1.5 * speed_model.sticks_for(variant, Gait.TROT, wanted, 0.7).ly
+    _eventually(lambda: fake.inputs()[-1][1].left.y == pytest.approx(sticks.ly))
+    assert robot.max_velocity() == speed_model.max_velocity(variant, Gait.TROT, 0.7, tuning=stored.trot)
+
+    fake.gait_refusal = "Trot cadence must be 0.25 to 6 cycles/s"
+    with pytest.raises(RobotError, match="Trot cadence must be 0.25 to 6 cycles/s"):
+        robot.set_gait_settings(trot=GaitTuning(cadence=9))
+    assert robot.gait_settings() == stored
+
+
+# Firmware from before the gait settings walks its defaults: the client walks them too, and names it as too old to
+# tune.
+def test_firmware_without_the_gait_settings_walks_the_defaults(make_fake):
+    fake = make_fake(gait_settings=False)
+    client = Robot(backend=RealBackend(fake.target))
+    client.connect()
+    try:
+        assert client.max_velocity() == speed_model.max_velocity("SPOTMICRO_ESP32_MINI", Gait.TROT, 0.7)
+        with pytest.raises(RobotError, match="older than the gait settings"):
+            client.gait_settings()
+        with pytest.raises(RobotError, match="older than the gait settings"):
+            client.set_gait_settings(trot=GaitTuning(cadence=3))
+    finally:
+        client.close()
+
+
 # Firmware from before the settings topics still connects, at the default supply, and is named as too old for a read.
 def test_firmware_without_the_settings_topics_connects_and_is_too_old_to_read_them(make_fake):
     fake = make_fake(snapshots=False, supply_voltage=7.4)
@@ -268,7 +318,8 @@ def test_closing_ends_the_telemetry_subscription(robot, fake):
     robot.close()
     _eventually(lambda: "unsub_notif" in fake.kinds()[before:])
     unsubscribed = [message.unsub_notif.tag for _, message in fake.received[before:] if message.HasField("unsub_notif")]
-    assert unsubscribed == [pb.Message.DESCRIPTOR.fields_by_name["telemetry_batch"].number]
+    assert unsubscribed == [pb.Message.DESCRIPTOR.fields_by_name[topic].number
+                            for topic in ("telemetry_batch", "stored_gait_settings")]
 
 
 # A recording holds what record.py's does over its block alone, and asks the robot for the header afresh, as the

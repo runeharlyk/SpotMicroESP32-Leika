@@ -1,5 +1,7 @@
 """A robot on a local WebSocket or on a fake USB serial port: answers pings, the variant, the servo supply
 (`supply_voltage`, 0 as a firmware from before it), the calibration, the peripheral settings and the odometry, reports its mode and gait in telemetry at 10 Hz, and records what it receives.
+It stores the gait settings, reported as the MINI walks them, and pushes a stored change to a client subscribed to them,
+unless `gait_settings=False`, as a firmware from before them; `gait_refusal` refuses a write with that reason.
 `obey=False` ignores mode changes; `silent=True` stops all sending. Replies carry status 200 as the firmware's do;
 `status` changes it.
 
@@ -38,15 +40,23 @@ BUILTIN_CLIPS = ("bow", "sit", "wave")
 ANIMATION_STATUS = pb.Message.DESCRIPTOR.fields_by_name["animation_status"].number
 TELEMETRY_BATCH = pb.Message.DESCRIPTOR.fields_by_name["telemetry_batch"].number
 TELEMETRY_NETWORK = pb.Message.DESCRIPTOR.fields_by_name["telemetry_network"].number
+GAIT_SETTINGS = pb.Message.DESCRIPTOR.fields_by_name["stored_gait_settings"].number
+# The gait settings as the MINI walks them by default (walk_state.h).
+MINI_GAIT_DEFAULTS = api_pb2.GaitSettings(trot=api_pb2.GaitParameters(stride=1, stand_ratio=0.75, cadence=4),
+                                          crawl=api_pb2.GaitParameters(stride=1, stand_ratio=0.85, cadence=0.5))
 with open(os.path.join(os.path.dirname(__file__), "..", "..", "platform_shared", "topics.json")) as _topics:
     STATE_TOPICS = {topic["tag"]: topic["name"] for topic in json.load(_topics)["topics"] if topic["kind"] == "state"}
 
 
 class FakeRobot:
     def __init__(self, variant="SPOTMICRO_ESP32_MINI_V2", obey=True, transport="websocket", goals=True,
-                 supply_voltage=6.0, snapshots=True):
+                 supply_voltage=6.0, snapshots=True, gait_settings=True):
         self.variant, self.obey, self.silent = variant, obey, False
         self.snapshots = snapshots
+        self.serves_gait_settings = gait_settings
+        self.gait_settings = api_pb2.GaitSettings()
+        self.gait_settings.CopyFrom(MINI_GAIT_DEFAULTS)
+        self.gait_refusal = None
         self.animation = pb.AnimationStatus()  # the clip's last status, which a subscribe is answered with
         self.supply_voltage = supply_voltage
         self.status = 200
@@ -119,6 +129,8 @@ class FakeRobot:
                     reply = self._reply(request)
                     await send(reply.SerializeToString())
                     status = reply.correlation_response.status_code
+                    if request.HasField("gait_settings") and status == 200 and GAIT_SETTINGS in self.subscribed:
+                        await send(self._snapshot("stored_gait_settings").SerializeToString())
                     if status == 202:
                         asyncio.create_task(self._walk_goal(send, self.goal.id))
                     elif request.HasField("animation_play") and status == 200:
@@ -133,7 +145,8 @@ class FakeRobot:
                   "ota_status": pb.OtaStatus(),
                   "stored_servo_settings": api_pb2.ServoSettings(supply_voltage=self.supply_voltage),
                   "stored_peripheral_settings": self.peripheral_settings,
-                  "stored_wifi_settings": api_pb2.WifiSettings(), "stored_ap_settings": api_pb2.APSettings()}
+                  "stored_wifi_settings": api_pb2.WifiSettings(), "stored_ap_settings": api_pb2.APSettings(),
+                  "stored_gait_settings": self.gait_settings}
         return pb.Message(**{name: values[name]})
 
     def _reply(self, request):
@@ -154,6 +167,13 @@ class FakeRobot:
         elif kind == "features_data_request":
             response.features_data_response.variant = self.variant
             response.features_data_response.settings_topics = self.snapshots
+            response.features_data_response.gait_settings = self.serves_gait_settings and self.snapshots
+        elif kind == "gait_settings" and self.serves_gait_settings:
+            if self.gait_refusal:
+                response.status_code, response.error_message = 400, self.gait_refusal
+            else:
+                self._store_gait_settings(request.gait_settings)
+            response.gait_settings.CopyFrom(self.gait_settings)
         elif kind == "peripheral_settings":
             self.peripheral_settings.CopyFrom(request.peripheral_settings)
             response.peripheral_settings.CopyFrom(self.peripheral_settings)
@@ -195,6 +215,15 @@ class FakeRobot:
         else:
             response.imu_calibrate_data.CopyFrom(pb.IMUCalibrateData(success=True, levelled=True, tilt_deg=4.2))
         return pb.Message(correlation_response=response)
+
+    # As the firmware stores them: a gait the write leaves out keeps its, and a field of 0 takes its default.
+    def _store_gait_settings(self, written):
+        for gait in ("trot", "crawl"):
+            if written.HasField(gait):
+                given, stored, default = (getattr(settings, gait) for settings in
+                                          (written, self.gait_settings, MINI_GAIT_DEFAULTS))
+                for field in ("stride", "stand_ratio", "cadence"):
+                    setattr(stored, field, getattr(given, field) or getattr(default, field))
 
     def _clip_error(self, name):
         if name in BUILTIN_CLIPS:

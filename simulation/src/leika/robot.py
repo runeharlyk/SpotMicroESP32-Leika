@@ -17,6 +17,7 @@ from . import motions
 from .backends.base import ZERO, Backend, Calibration, Odometry, RobotError, RobotState, Velocity
 from .constants import Gait, Mode
 from .joint_scale import ServoSetup
+from .speed_model import GaitSettings, GaitTuning
 
 # The modes a script may walk from. DEACTIVATED is the app's stop button, IDLE and CALIBRATION are the user's: walking
 # would wake the servos the user turned off.
@@ -80,6 +81,18 @@ class Robot:
 
     def set_gait(self, gait: Gait) -> None:
         self._backend.set_gait(gait)
+
+    def gait_settings(self) -> GaitSettings:
+        """The trot's and the crawl's stride, stand ratio and cadence, as the robot walks them (its gait settings)."""
+        return self._backend.gait_settings()
+
+    def set_gait_settings(self, trot: GaitTuning | None = None, crawl: GaitTuning | None = None) -> GaitSettings:
+        """Stores a gait's stride (the share of the variant's longest step a full stick strokes), stand ratio (the
+        share of the cycle a foot stands) and cadence (cycles per second at a full speed slider; the client steps at
+        half of it) on the robot; a field of 0 returns it to the variant's default, and a gait left out keeps its. The
+        walk takes them on its next tick, easing a change mid-walk, and the velocity asked for walks on at them. Returns
+        the settings now in force; a value out of its gait's range raises RobotError with the robot's reason."""
+        return self._backend.set_gait_settings(trot, crawl)
 
     def set_velocity(self, vx: float, vy: float, yaw_rate: float) -> Velocity:
         velocity = Velocity(vx, vy, yaw_rate)

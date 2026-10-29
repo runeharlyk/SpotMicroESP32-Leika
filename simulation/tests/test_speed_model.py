@@ -165,3 +165,40 @@ def test_a_reported_variant_loses_its_version_and_an_unknown_one_is_refused():
 def test_a_robot_without_a_variant_is_refused_with_the_way_out():
     with pytest.raises(UnknownVariant, match="choose it in the app"):
         known_variant("")
+
+
+def test_the_schedules_and_the_gait_settings_ranges_are_the_firmwares():
+    walk_state = (FIRMWARE / "motion_states" / "walk_state.h").read_text()
+    settings = (FIRMWARE / "settings" / "gait_settings.h").read_text()
+
+    def numbers(pattern, text):
+        return tuple(float(value) for value in re.search(pattern, text).groups())
+
+    crawl_cadence, crawl_duty, trot_cadence, trot_duty = numbers(
+        r"CRAWL_CADENCE = ([\d.]+)f?, CRAWL_DUTY = ([\d.]+)f?, TROT_CADENCE = ([\d.]+)f?, TROT_DUTY = ([\d.]+)f?",
+        walk_state)
+    assert SCHEDULES == {Gait.TROT: (trot_cadence, trot_duty), Gait.CRAWL: (crawl_cadence, crawl_duty)}
+    assert speed_model.STRIDE_RANGE == numbers(r"STRIDE_RANGE \{([\d.]+)f?, ([\d.]+)f?\}", settings)
+    assert speed_model.CADENCE_RANGE == numbers(r"CADENCE_RANGE \{([\d.]+)f?, ([\d.]+)f?\}", settings)
+    assert speed_model.STAND_RATIO_RANGES[Gait.TROT] == numbers(r"TROT_STAND_RATIO_RANGE \{([\d.]+)f?, ([\d.]+)f?\}",
+                                                                 settings)
+    assert speed_model.STAND_RATIO_RANGES[Gait.CRAWL] == numbers(
+        r"CRAWL_STAND_RATIO_RANGE \{([\d.]+)f?, ([\d.]+)f?\}", settings)
+
+
+# The firmware's default stride, from its traces: a settled full forward trot strokes it, before any tuning.
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_default_stride_is_the_firmwares(variant):
+    settled = [tick for gait, cmd, tuning, ticks in _walk_runs(_trace(variant)) for tick in ticks
+               if gait is Gait.TROT and tuning is None and (cmd["lx"], cmd["ly"], cmd["rx"]) == (0, 1, 0)]
+    stride = speed_model.default_tuning(variant, Gait.TROT).stride
+    assert settled[-1]["walk"]["step_x"] == pytest.approx(stride * speed_model.max_step_length(variant), rel=1e-5)
+
+
+# The gait settings' refusals, in the firmware's words (esp32/test/host/gait_settings_test.cpp).
+def test_a_tuning_out_of_its_gaits_range_is_refused_with_the_firmwares_reason():
+    assert speed_model.refusal(Gait.TROT, GaitTuning()) is None
+    assert speed_model.refusal(Gait.TROT, GaitTuning(1, 0.9, 6)) is None
+    assert speed_model.refusal(Gait.TROT, GaitTuning(stride=1.1)) == "Trot stride must be 0.2 to 1"
+    assert speed_model.refusal(Gait.TROT, GaitTuning(cadence=float("nan"))) == "Trot cadence must be 0.25 to 6 cycles/s"
+    assert speed_model.refusal(Gait.CRAWL, GaitTuning(stand_ratio=0.75)) == "Crawl stand ratio must be 0.8 to 0.95"
