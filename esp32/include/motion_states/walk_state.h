@@ -51,21 +51,40 @@ constexpr std::array<float, SAMPLES + 1> bezierSamples(const float (&points)[12]
 
 enum class WALK_GAIT { TROT, CRAWL };
 
-// The two schedules: each gait's clock rate factor and the share of the cycle a foot stands. A stance sweeps the foot
-// through the stroke, so a stroke walks the body at stroke x factor / duty per cycle of the clock.
-inline constexpr float CRAWL_FACTOR = 0.5f, CRAWL_DUTY = 0.85f, TROT_FACTOR = 2, TROT_DUTY = 0.75f;
+/**
+ * A gait's tunable schedule, the gait settings (settings/gait_settings.h): the share of the variant's max_step_length
+ * a full stick strokes, the share of the cycle a foot stands (its duty), and the cycles per second at a full speed
+ * slider. A stance sweeps the foot through the stroke, so a stroke walks the body at stroke x cadence / duty per
+ * second.
+ */
+struct GaitTuning {
+    float stride, stand_ratio, cadence;
+};
+
+// The schedules' defaults: each gait's cadence and duty. The trot steps twice a second at half the speed slider, which
+// a full slider stepped before: slower, the body tips about the diagonal pair it stands on.
+inline constexpr float CRAWL_CADENCE = 0.5f, CRAWL_DUTY = 0.85f, TROT_CADENCE = 4, TROT_DUTY = 0.75f;
+
+// The share of the body length the same side's front and rear feet keep between them where their swings reach
+// furthest, which a variant's default stride keeps (WalkState::defaultTuning).
+inline constexpr float SIDE_FEET_GAP_SHARE = 0.15f;
 
 // AUTO asks the body for the stick's share of the trot's top speed, whichever gait walks it: the crawl walks
-// AUTO_CRAWL_STROKE (about 4.5) times the stroke the stick asks, where at the same stroke the crawl walked that much
-// slower and AUTO's swap changed the speed by as much. AUTO picks the gait from that share, the larger of the stroke and
-// the turn a full stick asks: the crawl up to AUTO_CRAWL_MAX, its own full stroke, and the trot above. The trot in
-// force keeps its band AUTO_HYSTERESIS further down, so a stick held at the boundary does not swap the schedules back
-// and forth.
-inline constexpr float AUTO_CRAWL_STROKE = (TROT_FACTOR / TROT_DUTY) / (CRAWL_FACTOR / CRAWL_DUTY);
-inline constexpr float AUTO_CRAWL_MAX = 1 / AUTO_CRAWL_STROKE, AUTO_HYSTERESIS = 0.06f;
-constexpr WALK_GAIT selectAutoGait(float demand, WALK_GAIT current) {
-    const float crawl_max = current == WALK_GAIT::CRAWL ? AUTO_CRAWL_MAX : AUTO_CRAWL_MAX - AUTO_HYSTERESIS;
-    return demand <= crawl_max ? WALK_GAIT::CRAWL : WALK_GAIT::TROT;
+// autoCrawlStroke() (about 9 at the defaults) times the share of the trot's stroke the stick asks, where at the same
+// stroke the crawl walked that much slower and AUTO's swap changed the speed by as much. AUTO picks the gait from that
+// share, the larger of the stroke and the turn a full stick asks: the crawl up to autoCrawlMax(), its own full stroke,
+// and the trot above. The trot in force keeps its band AUTO_HYSTERESIS of it further down, so a stick held at the
+// boundary does not swap the schedules back and forth.
+constexpr float autoCrawlStroke(const GaitTuning &trot, const GaitTuning &crawl) {
+    return trot.stride * (trot.cadence / trot.stand_ratio) / (crawl.cadence / crawl.stand_ratio);
+}
+constexpr float autoCrawlMax(const GaitTuning &trot, const GaitTuning &crawl) {
+    return crawl.stride / autoCrawlStroke(trot, crawl);
+}
+inline constexpr float AUTO_HYSTERESIS = 0.25f;
+constexpr WALK_GAIT selectAutoGait(float demand, WALK_GAIT current, float crawl_max) {
+    const float limit = current == WALK_GAIT::CRAWL ? crawl_max : (1 - AUTO_HYSTERESIS) * crawl_max;
+    return demand <= limit ? WALK_GAIT::CRAWL : WALK_GAIT::TROT;
 }
 
 class WalkState : public MotionState {
@@ -76,13 +95,16 @@ class WalkState : public MotionState {
     float auto_settled_s = 0; // how long AUTO has held a standstill against a command
     float phase_time = 0.0f;
     float phase_offset[4] = {0.f, 0.5f, 0.5f, 0.f};
+    // Each gait's schedule as tuned (useGaitTuning), and the duty and cadence the gait in force walks, which ease to
+    // its tuning (followSchedule).
+    std::array<GaitTuning, 2> tunings = {GaitTuning {1, TROT_DUTY, TROT_CADENCE}, {1, CRAWL_DUTY, CRAWL_CADENCE}};
     float stand_offset = TROT_DUTY;
-    float speed_factor = TROT_FACTOR;
+    float speed_factor = TROT_CADENCE;
     gait_state_t gait_state;
     gait_state_t target_gait_state;
 
     struct GaitDampers {
-        CriticalDamper step_x, step_z, step_angle, step_depth, step_height;
+        CriticalDamper step_x, step_z, step_angle, step_depth, step_height, stand_ratio, cadence;
     } gait_dampers;
 
     struct ShiftState {
@@ -165,7 +187,46 @@ class WalkState : public MotionState {
         for (int leg = 0; leg < 4; leg++)
             crawl_shift = std::max(crawl_shift, std::hypot(config.default_feet_positions[leg][0],
                                                            config.default_feet_positions[leg][2]) / 3);
+        for (const WALK_GAIT gait : {WALK_GAIT::TROT, WALK_GAIT::CRAWL})
+            tunings[int(gait)] = defaultTuning(gait, config);
+        takeSchedule();
     }
+
+    /**
+     * A gait's schedule by default. Its stride keeps the same side's front and rear feet SIDE_FEET_GAP_SHARE of the
+     * body length apart where their swings reach furthest, SWING_OVERSHOOT half strokes past their spots: the full-size
+     * robot and the Yertle, whose legs are long for their bodies, step about 0.72 of max_step_length, where a full
+     * stick put a front foot's swing past the rear foot's; the Pico steps all of it.
+     * Out of line, so every caller gets the same float: inlined under -Ofast, two callers rounded it differently, and
+     * a default a client read back no longer matched it.
+     */
+    [[gnu::noinline]] static GaitTuning defaultTuning(WALK_GAIT gait, const KinConfig &config) {
+        const float stride =
+            std::min(1.f, (1 - SIDE_FEET_GAP_SHARE) * config.L / (SWING_OVERSHOOT * config.max_step_length));
+        return gait == WALK_GAIT::CRAWL ? GaitTuning {stride, CRAWL_DUTY, CRAWL_CADENCE}
+                                        : GaitTuning {stride, TROT_DUTY, TROT_CADENCE};
+    }
+
+    /**
+     * A gait's schedule, a field of 0 taking the variant's default; from the next tick on. The stride eases in as a new
+     * stick does; the duty and cadence of the gait in force ease while it walks and are taken at once while it stands
+     * still (followSchedule).
+     */
+    void useGaitTuning(WALK_GAIT gait, const GaitTuning &tuning) {
+        if (!kin) return;
+        const GaitTuning fallback = defaultTuning(gait, *kin);
+        tunings[int(gait)] = {tuning.stride > 0 ? tuning.stride : fallback.stride,
+                              tuning.stand_ratio > 0 ? tuning.stand_ratio : fallback.stand_ratio,
+                              tuning.cadence > 0 ? tuning.cadence : fallback.cadence};
+    }
+    const GaitTuning &tuning(WALK_GAIT gait) const { return tunings[int(gait)]; }
+
+    /** The duty and the cadence the legs walk now, easing to the tuning of the gait in force. */
+    float standRatio() const { return stand_offset; }
+    float cadence() const { return speed_factor; }
+
+    /** The stroke a full stick asks of the gait in force (m): its stride's share of max_step_length. */
+    float fullStroke() const { return tunings[int(mode)].stride * kin->max_step_length; }
 
     void resetSmoothing() override {
         MotionState::resetSmoothing();
@@ -181,17 +242,10 @@ class WalkState : public MotionState {
         if (requested_gait) takeRequestedGait();
     }
 
-    void set_mode_crawl(float duty = CRAWL_DUTY, std::array<int, 4> order = {3, 0, 2, 1}) {
-        std::array<float, 4> offsets;
-        const float base[4] = {0.f, 0.25f, 0.5f, 0.75f};
-        for (int i = 0; i < 4; ++i) offsets[order[i]] = base[i];
-        schedule(WALK_GAIT::CRAWL, CRAWL_FACTOR, duty, offsets);
-    }
-
-    void set_mode_trot(float duty = TROT_DUTY, std::array<float, 4> offsets = {0.f, 0.5f, 0.5f, 0.f}) {
-        for (float &offset : offsets) offset = std::fmod(std::fabs(offset), 1.f);
-        schedule(WALK_GAIT::TROT, TROT_FACTOR, duty, offsets);
-    }
+    // The crawl swings the legs a quarter cycle apart, 1, 2, 0 and 3, so no two swing together at a duty of 0.75 or
+    // more; the trot swings the diagonal pairs half a cycle apart.
+    void set_mode_crawl() { schedule(WALK_GAIT::CRAWL, {0.25f, 0.75f, 0.5f, 0.f}); }
+    void set_mode_trot() { schedule(WALK_GAIT::TROT, {0.f, 0.5f, 0.5f, 0.f}); }
 
     /**
      * AUTO: the walk picks its gait from the command (selectAutoGait). It swaps the schedule only at a standstill on
@@ -290,10 +344,14 @@ class WalkState : public MotionState {
     }
 
     /**
-     * Stances per second at the command's speed `s`. A stance sweeps a foot through the whole stroke, so a full stick
-     * moves the body max_step_length per stance, and turns it by about a radian.
+     * Stances per second at the command's speed `s`, once the schedule has eased to its tuning. A stance sweeps a foot
+     * through the whole stroke, so a full stick moves the body fullStroke() per stance, and turns it by the stride's
+     * share of about a radian.
      */
-    float stanceRate(float s) const { return std::max(s, 0.5f) * speed_factor / stand_offset; }
+    float stanceRate(float s) const {
+        const GaitTuning &tuning = tunings[int(mode)];
+        return std::max(s, 0.5f) * tuning.cadence / tuning.stand_ratio;
+    }
 
     // The fastest the walk turns a joint: a quarter below the servos' limit, which follows their supply
     // (servo_output.h). The MG92B's ratings are unloaded; it slows under load, and the steps must not hit the servos'
@@ -355,16 +413,21 @@ class WalkState : public MotionState {
         followable(fast_enough > 0 ? fast_enough : SLOWDOWN_PARTS);
     }
 
-    // A new schedule restarts the cycle: the phase the walk held, read with the new offsets, can put a foot in the air,
-    // which then went up in one tick. The same schedule again keeps its phase.
-    void schedule(WALK_GAIT gait, float factor, float duty, const std::array<float, 4> &offsets) {
-        const bool changed =
-            gait != mode || duty != stand_offset || !std::equal(offsets.begin(), offsets.end(), phase_offset);
+    // A new schedule restarts the cycle at its tuned duty and cadence: the phase the walk held, read with the new
+    // offsets, can put a foot in the air, which then went up in one tick. The same schedule again keeps its phase, and
+    // its duty and cadence easing to their tuning.
+    void schedule(WALK_GAIT gait, const std::array<float, 4> &offsets) {
+        if (gait == mode && std::equal(offsets.begin(), offsets.end(), phase_offset)) return;
         mode = gait;
-        speed_factor = factor;
-        stand_offset = duty;
         std::copy(offsets.begin(), offsets.end(), phase_offset);
-        if (changed) restartCycle();
+        takeSchedule();
+        restartCycle();
+    }
+
+    void takeSchedule() {
+        stand_offset = tunings[int(mode)].stand_ratio;
+        speed_factor = tunings[int(mode)].cadence;
+        gait_dampers.stand_ratio = gait_dampers.cadence = {};
     }
 
     // Phase 0 has every foot of either gait down (no offset passes its duty), and no crawl shift is under way.
@@ -381,17 +444,41 @@ class WalkState : public MotionState {
         }
         follow(body_dampers.psi, body_state.psi, target_body_state.psi, dt);
         followStepHeight(dt);
-        const float stroke = auto_gait && mode == WALK_GAIT::CRAWL ? AUTO_CRAWL_STROKE : 1;
+        const float stroke = strideShare();
         follow(gait_dampers.step_x, gait_state.step_x, stroke * target_gait_state.step_x, dt);
         follow(gait_dampers.step_z, gait_state.step_z, stroke * target_gait_state.step_z, dt);
         gait_state.step_velocity = target_gait_state.step_velocity;
         follow(gait_dampers.step_angle, gait_state.step_angle, stroke * target_gait_state.step_angle, dt);
         follow(gait_dampers.step_depth, gait_state.step_depth, target_gait_state.step_depth, dt);
+        followSchedule(dt);
 
         updatePhase(dt);
         boundToReach(body_state.ym);
         updateBodyPosition(body_state, dt);
         updateFeetPositions(body_state);
+    }
+
+    // The share of the stick's stroke the legs walk: the stride of the gait in force, and AUTO's crawl as many times
+    // the trot's as it walks slower at the same stroke.
+    float strideShare() const {
+        const GaitTuning &trot = tunings[int(WALK_GAIT::TROT)], &crawl = tunings[int(WALK_GAIT::CRAWL)];
+        if (auto_gait && mode == WALK_GAIT::CRAWL) return autoCrawlStroke(trot, crawl);
+        return tunings[int(mode)].stride;
+    }
+
+    // A new duty or cadence eases while the walk steps: a duty taken in one tick moved the boundary between stance and
+    // swing under every foot by the whole change, and a foot with it. Moved gradually, a foot it passes is at the end
+    // of the one where the other begins, so it meets its path. Standing still the walk takes them at once and restarts
+    // its cycle, where every foot is down at any duty the gait settings allow.
+    void followSchedule(float dt) {
+        const GaitTuning &tuning = tunings[int(mode)];
+        if (stand_offset == tuning.stand_ratio && speed_factor == tuning.cadence) return;
+        if (standsStill()) {
+            takeSchedule();
+            return restartCycle();
+        }
+        follow(gait_dampers.stand_ratio, stand_offset, tuning.stand_ratio, dt);
+        follow(gait_dampers.cadence, speed_factor, tuning.cadence, dt);
     }
 
     // A new step height moves only the feet in the air: taken in one tick, it moved a raised foot by the whole change,
@@ -522,7 +609,8 @@ class WalkState : public MotionState {
             auto_settled_s = 0;
             return false;
         }
-        const WALK_GAIT next = selectAutoGait(demand, mode);
+        const WALK_GAIT next =
+            selectAutoGait(demand, mode, autoCrawlMax(tunings[int(WALK_GAIT::TROT)], tunings[int(WALK_GAIT::CRAWL)]));
         if (!standsStill()) return next != mode;
         if (auto_settled_s < AUTO_SETTLE_S) {
             auto_settled_s += dt;

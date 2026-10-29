@@ -197,7 +197,7 @@ static void aCancelAModeOrAGaitEndsIt() {
 static void itEndsWhenTheClientThatStartedItFallsSilent() {
     MotionService motion;
     standingPico(motion);
-    motion.inbox.postGoal({0.3f, 0, 0, 0.5f}, CLIENT, fake_timer::nowUs / 1000);
+    motion.inbox.postGoal({0.6f, 0, 0, 0.5f}, CLIENT, fake_timer::nowUs / 1000);
     for (int i = 0; i < 6; i++) {
         tick(motion, TICKS_PER_S / 2);
         motion.inbox.heard(CLIENT, fake_timer::nowUs / 1000);
@@ -363,7 +363,7 @@ static void aGoalKeepsTheGaitAutoHadWhenItStarted() {
     motion.inbox.postMode(socket_message_ModesEnum_WALK);
     tick(motion);
     for (int i = 0; i < 20; i++) {
-        input(motion, sticks(0, 0.1f));
+        input(motion, sticks(0, 0.05f));
         tick(motion, TICKS_PER_S / 10);
     }
     CHECK(motion.walkedGait() == socket_message_WalkGaits_CRAWL);

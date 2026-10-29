@@ -1,6 +1,7 @@
 """The firmware walk gait's velocity model, against the firmware's own motion traces."""
 import json
 import re
+from itertools import dropwhile
 from dataclasses import astuple
 from pathlib import Path
 
@@ -11,7 +12,8 @@ from src.leika.backends.base import UnknownVariant, Velocity
 from src.leika.constants import Gait
 from src.leika import speed_model
 from src.leika.speed_model import (
-    GAITS, GEOMETRY, SPEED, STEP_HEIGHT, Sticks, known_variant, max_velocity, slowdown, sticks_for, velocity_of,
+    GEOMETRY, SCHEDULES, SPEED, STEP_HEIGHT, GaitTuning, Sticks, known_variant, max_velocity, slowdown, sticks_for,
+    velocity_of,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -28,21 +30,24 @@ def _trace(variant):
 
 def _walk_runs(trace):
     """Runs of ticks walking one fixed gait with one constant, non-zero command at the client's speed and step height,
-    which the model is for; AUTO stops a walk to swap its gait."""
-    runs, current, key = [], [], None
+    which the model is for, with the gait's tuning, None for the defaults; AUTO stops a walk to swap its gait, and a gait
+    chosen mid-stride walks only once the walk has stopped and taken it, so the settling starts there."""
+    runs, current, key, tunings = [], [], None, None
     for tick in trace["ticks"]:
-        this = (tick["mode"], tick["gait"], tuple(sorted(tick["cmd"].items())))
+        tunings = tick.get("tunings", tunings)
+        this = (tick["mode"], tick["gait"], tuple(sorted(tick["cmd"].items())), tunings and tuple(map(tuple, tunings)))
         if this != key and current:
             runs.append((key, current))
             current = []
         key = this
         current.append(tick)
     runs.append((key, current))
-    for (mode, gait, cmd), ticks in runs:
+    for (mode, gait, cmd, tuned), ticks in runs:
         cmd = dict(cmd)
         at_client = (cmd["s"], cmd["s1"]) == (SPEED, STEP_HEIGHT)
-        if mode == WALK and Gait(gait) in GAITS and (cmd["lx"] or cmd["ly"] or cmd["rx"]) and at_client:
-            yield Gait(gait), cmd, ticks[SETTLE_TICKS:]
+        if mode == WALK and Gait(gait) in SCHEDULES and (cmd["lx"] or cmd["ly"] or cmd["rx"]) and at_client:
+            walking = list(dropwhile(lambda tick: tick["walked"] != gait, ticks))
+            yield Gait(gait), cmd, tuned and GaitTuning(*tuned[gait]), walking[SETTLE_TICKS:]
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -83,18 +88,18 @@ def _body_velocity(trace, ticks) -> Velocity:
 def test_the_model_is_the_body_velocity_the_firmware_walks(variant):
     trace = _trace(variant)
     checked = 0
-    for gait, cmd, ticks in _walk_runs(trace):
-        model = velocity_of(variant, gait, Sticks(cmd["lx"], cmd["ly"], cmd["rx"]), cmd["h"])
+    for gait, cmd, tuning, ticks in _walk_runs(trace):
+        model = velocity_of(variant, gait, Sticks(cmd["lx"], cmd["ly"], cmd["rx"]), cmd["h"], tuning=tuning)
         measured = _body_velocity(trace, ticks)
         # A turn's error weighs as much as a stride's at a tenth of a metre from the centre.
         scale = max(abs(model.vx), abs(model.vy), abs(model.yaw_rate) * 0.1)
         assert (measured.vx, measured.vy, measured.yaw_rate * 0.1) == pytest.approx(
             (model.vx, model.vy, model.yaw_rate * 0.1), abs=0.03 * scale), (gait, cmd)
         checked += 1
-    assert checked >= 4  # forward, sideways and turning trot, and a crawl
+    assert checked >= 5  # forward, sideways and turning trot, a crawl and a tuned trot
 
 
-@pytest.mark.parametrize("gait", list(GAITS))
+@pytest.mark.parametrize("gait", list(SCHEDULES))
 def test_sticks_invert_the_model(gait):
     v = Velocity(0.008, -0.004, 0.04)  # inside what the reach bound leaves the Pico's crawl in this direction
     sticks = sticks_for("SPOTMICRO_ESP32_MINI", gait, v, HEIGHT)

@@ -77,13 +77,14 @@ def test_a_moving_body_pose_teaches_the_bias_nothing():
 
 
 # The commanded feet overlook what the physics adds: on spot_pico the Bezier swing starts and ends with the foot
-# still at floor height, 1.5 strokes out, so it pushes the body on beyond the stance stroke. Measured over 4 s after
-# a second's settling, the odometry falls short of MuJoCo's base by about 7 % forward (0.160 m of 0.172 m), 10 %
-# sideways (0.120 m of 0.133 m) and, by the feet alone, 9 % in a turn (136 of 149 degrees); a real robot's servos
-# shorten its steps the other way, so either needs calibrating against a measurement. The bounds below hold those with
-# some margin. The gyro corrects the heading: the fused yaw turns within 1 % of the base.
-SHORTFALL = (0.78, 1.0)  # odometry / ground truth along the commanded direction
-CROSS_TRACK_M = 0.02
+# still at floor height, 1.5 strokes out, so it pushes the body on beyond the stance stroke, and at the trot's 2 Hz its
+# feet slip some of it back. Measured over 4 s after a second's settling, the odometry ends 1 % past MuJoCo's base
+# forward (0.162 m of 0.161 m), and falls 9 % short sideways (0.120 m of 0.132 m, the base drifting 26 mm back) and, by
+# the feet alone, 7 % in a turn (138 of 148 degrees); a real robot's servos shorten its steps, so either needs
+# calibrating against a measurement. The bounds below hold those with some margin. The gyro corrects the heading: the
+# fused yaw turns within 1 % of the base.
+SHORTFALL = (0.78, 1.03)  # odometry / ground truth along the commanded direction
+CROSS_TRACK_M = 0.03
 STRAIGHT_YAW_DEG = 5.0
 TURN_ERROR = 0.03  # of the base's turn, for the fused yaw
 

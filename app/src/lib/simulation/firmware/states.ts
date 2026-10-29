@@ -272,25 +272,55 @@ const bezierCurve: Curve = (length, angle, height, phase, point) => {
 // The parts of a tick walk_state.h slows by.
 const SLOWDOWN_PARTS = 64
 
-// The two schedules (walk_state.h): each gait's clock rate factor and the share of the cycle a foot stands.
-const CRAWL_FACTOR = 0.5
-const CRAWL_DUTY = 0.85
-const TROT_FACTOR = 2
+/**
+ * GaitTuning (walk_state.h), a gait's schedule as the gait settings tune it: the share of the variant's max step length
+ * a full stick strokes, the share of the cycle a foot stands, and the cycles per second at a full speed slider.
+ */
+export interface GaitTuning {
+    stride: number
+    standRatio: number
+    cadence: number
+}
+
+// The schedules' defaults (walk_state.h): each gait's cadence and duty, and the share of the body length a variant's
+// default stride keeps between the same side's feet where their swings reach furthest.
+const CRAWL_CADENCE = 0.5
+const CRAWL_DUTY = f32(0.85)
+const TROT_CADENCE = 4
 const TROT_DUTY = 0.75
+const SIDE_FEET_GAP_SHARE = f32(0.15)
+
+/** WalkState::defaultTuning (walk_state.h): a gait's schedule on this variant by default. */
+const defaultTuning = (crawl: boolean, cfg: KinConfig): GaitTuning => {
+    const reach = f32(
+        f32(f32(1 - SIDE_FEET_GAP_SHARE) * f32(cfg.L)) /
+            f32(f32(SWING_OVERSHOOT) * f32(cfg.maxStepLength))
+    )
+    const stride = Math.min(1, reach)
+    return crawl ?
+            { stride, standRatio: CRAWL_DUTY, cadence: CRAWL_CADENCE }
+        :   { stride, standRatio: TROT_DUTY, cadence: TROT_CADENCE }
+}
 
 // walk_state.h's AUTO: the stick's share of the trot's top speed, whichever gait walks it, so the crawl walks
-// AUTO_CRAWL_STROKE times the stroke the stick asks; the crawl up to AUTO_CRAWL_MAX, its own full stroke, the trot
-// above, and the trot in force holding its band AUTO_HYSTERESIS further down; a start waits AUTO_SETTLE_S for the stick
-// to settle. A trot, however chosen, walks only once the body has centred to within TROT_CENTRED_M.
-const AUTO_CRAWL_STROKE = f32(f32(TROT_FACTOR / TROT_DUTY) / f32(CRAWL_FACTOR / f32(CRAWL_DUTY)))
-const AUTO_CRAWL_MAX = f32(1 / AUTO_CRAWL_STROKE)
-const AUTO_HYSTERESIS = f32(0.06)
+// autoCrawlStroke times the share of the trot's stroke the stick asks; the crawl up to autoCrawlMax, its own full
+// stroke, the trot above, and the trot in force holding its band AUTO_HYSTERESIS of it further down; a start waits
+// AUTO_SETTLE_S for the stick to settle. A trot, however chosen, walks only once the body has centred to within
+// TROT_CENTRED_M.
+const autoCrawlStroke = (trot: GaitTuning, crawl: GaitTuning) =>
+    f32(
+        f32(trot.stride * f32(trot.cadence / trot.standRatio)) /
+            f32(crawl.cadence / crawl.standRatio)
+    )
+const autoCrawlMax = (trot: GaitTuning, crawl: GaitTuning) =>
+    f32(crawl.stride / autoCrawlStroke(trot, crawl))
+const AUTO_HYSTERESIS = f32(0.25)
 const AUTO_SETTLE_S = 0.25
 const TROT_CENTRED_M = f32(0.001)
 
 /** selectAutoGait (walk_state.h): whether AUTO crawls at this demand, 0 to 1 of a full stride or turn. */
-const autoCrawls = (demand: number, crawling: boolean) =>
-    demand <= (crawling ? AUTO_CRAWL_MAX : f32(AUTO_CRAWL_MAX - AUTO_HYSTERESIS))
+const autoCrawls = (demand: number, crawling: boolean, crawlMax: number) =>
+    demand <= (crawling ? crawlMax : f32(f32(1 - AUTO_HYSTERESIS) * crawlMax))
 
 /** WalkState (motion_states/walk_state.h): trot and crawl, with the crawl's body shift. */
 export class WalkState extends MotionState {
@@ -300,8 +330,11 @@ export class WalkState extends MotionState {
     private autoSettled = 0
     private phaseTime = 0
     private phaseOffset = [0, 0.5, 0.5, 0]
+    // Each gait's schedule as tuned, the trot's first, and the duty and cadence the gait in force walks, which ease to
+    // its tuning (followSchedule).
+    private tunings: [GaitTuning, GaitTuning]
     private standOffset = TROT_DUTY
-    private speedFactor = TROT_FACTOR
+    private speedFactor = TROT_CADENCE
     private gait: GaitState
     private targetGait: GaitState
     private gaitDampers = WalkState.gaitDampers()
@@ -336,6 +369,22 @@ export class WalkState extends MotionState {
         this.reachOutSq = coxa * coxa + femurToFoot(MIN_KNEE_BEND_DEG) ** 2
         this.reachInSq = coxa * coxa + (femurToFoot(MAX_KNEE_BEND_DEG) + coxa_offset) ** 2
         this.crawlShift = Math.max(...cfg.defaultFeet.map(([x, , z]) => Math.hypot(x, z) / 3))
+        this.tunings = [defaultTuning(false, cfg), defaultTuning(true, cfg)]
+        this.takeSchedule()
+    }
+
+    /**
+     * useGaitTuning (walk_state.h): a gait's schedule, a field of 0 taking the variant's default; the stride eases in
+     * as a new stick does, the duty and cadence of the gait in force ease while it walks and are taken at once while it
+     * stands still.
+     */
+    useGaitTuning(crawl: boolean, tuning: GaitTuning) {
+        const fallback = defaultTuning(crawl, this.cfg)
+        this.tunings[crawl ? 1 : 0] = {
+            stride: tuning.stride > 0 ? f32(tuning.stride) : fallback.stride,
+            standRatio: tuning.standRatio > 0 ? f32(tuning.standRatio) : fallback.standRatio,
+            cadence: tuning.cadence > 0 ? f32(tuning.cadence) : fallback.cadence
+        }
     }
 
     resetSmoothing() {
@@ -349,7 +398,9 @@ export class WalkState extends MotionState {
             stepZ: new CriticalDamper(),
             stepAngle: new CriticalDamper(),
             stepDepth: new CriticalDamper(),
-            stepHeight: new CriticalDamper()
+            stepHeight: new CriticalDamper(),
+            standRatio: new CriticalDamper(),
+            cadence: new CriticalDamper()
         }
     }
 
@@ -360,34 +411,32 @@ export class WalkState extends MotionState {
         if (this.requestedCrawl !== null) this.takeRequestedGait()
     }
 
-    setModeCrawl(duty = CRAWL_DUTY, order = [3, 0, 2, 1]) {
-        const base = [0, 0.25, 0.5, 0.75]
-        const offsets = [0, 0, 0, 0]
-        order.forEach((leg, i) => (offsets[leg] = base[i]))
-        this.schedule(true, CRAWL_FACTOR, duty, offsets)
+    // The crawl swings the legs a quarter cycle apart, the trot the diagonal pairs half a cycle apart.
+    setModeCrawl() {
+        this.schedule(true, [0.25, 0.75, 0.5, 0])
     }
 
-    setModeTrot(duty = TROT_DUTY, offsets = [0, 0.5, 0.5, 0]) {
-        this.schedule(
-            false,
-            TROT_FACTOR,
-            duty,
-            offsets.map(offset => Math.abs(offset) % 1)
-        )
+    setModeTrot() {
+        this.schedule(false, [0, 0.5, 0.5, 0])
     }
 
-    // schedule (walk_state.h): a new schedule restarts the cycle, as the held phase read with the new offsets can put a
-    // foot in the air; the same schedule again keeps its phase.
-    private schedule(crawl: boolean, speedFactor: number, duty: number, offsets: number[]) {
-        const changed =
-            crawl !== this.crawl ||
-            duty !== this.standOffset ||
-            offsets.some((offset, i) => offset !== this.phaseOffset[i])
+    // schedule (walk_state.h): a new schedule restarts the cycle at its tuned duty and cadence, as the held phase read
+    // with the new offsets can put a foot in the air; the same schedule again keeps its phase and its easing.
+    private schedule(crawl: boolean, offsets: number[]) {
+        if (crawl === this.crawl && offsets.every((offset, i) => offset === this.phaseOffset[i]))
+            return
         this.crawl = crawl
-        this.speedFactor = speedFactor
-        this.standOffset = duty
         this.phaseOffset = offsets
-        if (changed) this.restartCycle()
+        this.takeSchedule()
+        this.restartCycle()
+    }
+
+    private takeSchedule() {
+        const { standRatio, cadence } = this.tunings[this.crawl ? 1 : 0]
+        this.standOffset = standRatio
+        this.speedFactor = cadence
+        this.gaitDampers.standRatio.velocity = 0
+        this.gaitDampers.cadence.velocity = 0
     }
 
     // Phase 0 has every foot of either gait down, and no crawl shift is under way.
@@ -479,7 +528,7 @@ export class WalkState extends MotionState {
             this.autoSettled = 0
             return false
         }
-        const crawl = autoCrawls(demand, this.crawl)
+        const crawl = autoCrawls(demand, this.crawl, autoCrawlMax(...this.tunings))
         if (!this.standsStill()) return crawl !== this.crawl
         if (this.autoSettled < AUTO_SETTLE_S) {
             this.autoSettled = f32(this.autoSettled + f32(dt))
@@ -524,6 +573,8 @@ export class WalkState extends MotionState {
             )
         return {
             phaseTime: this.phaseTime,
+            standOffset: this.standOffset,
+            speedFactor: this.speedFactor,
             gait: { ...this.gait },
             gaitDampers: velocities(this.gaitDampers),
             bodyDampers: velocities(this.bodyDampers),
@@ -538,6 +589,8 @@ export class WalkState extends MotionState {
             velocities: Record<string, number>
         ) => Object.entries(dampers).forEach(([key, damper]) => (damper.velocity = velocities[key]))
         this.phaseTime = start.phaseTime
+        this.standOffset = start.standOffset
+        this.speedFactor = start.speedFactor
         this.gait = { ...start.gait }
         setVelocities(this.gaitDampers, start.gaitDampers)
         setVelocities(this.bodyDampers, start.bodyDampers)
@@ -555,7 +608,7 @@ export class WalkState extends MotionState {
         }
         body.psi = follow(bodyDampers.psi, body.psi, this.target.psi, dt)
         this.followStepHeight(dt)
-        const stroke = this.autoGait && this.crawl ? AUTO_CRAWL_STROKE : 1
+        const stroke = this.strideShare()
         gait.stepX = follow(gaitDampers.stepX, gait.stepX, f32(stroke * targetGait.stepX), dt)
         gait.stepZ = follow(gaitDampers.stepZ, gait.stepZ, f32(stroke * targetGait.stepZ), dt)
         gait.stepVelocity = targetGait.stepVelocity
@@ -566,10 +619,35 @@ export class WalkState extends MotionState {
             dt
         )
         gait.stepDepth = follow(gaitDampers.stepDepth, gait.stepDepth, targetGait.stepDepth, dt)
+        this.followSchedule(dt)
         this.updatePhase(dt)
         this.boundToReach(body.ym)
         this.updateBodyPosition(body)
         for (let i = 0; i < 4; i++) this.updateFootPosition(body, i)
+    }
+
+    // strideShare (walk_state.h): the stride of the gait in force, and AUTO's crawl as many times the trot's as it
+    // walks slower at the same stroke.
+    private strideShare() {
+        if (this.autoGait && this.crawl) return autoCrawlStroke(...this.tunings)
+        return this.tunings[this.crawl ? 1 : 0].stride
+    }
+
+    // followSchedule (walk_state.h): a new duty or cadence eases while the walk steps, and is taken at once, the cycle
+    // restarted, while it stands still.
+    private followSchedule(dt: number) {
+        const { standRatio, cadence } = this.tunings[this.crawl ? 1 : 0]
+        if (this.standOffset === standRatio && this.speedFactor === cadence) return
+        if (this.standsStill()) {
+            this.takeSchedule()
+            this.restartCycle()
+            return
+        }
+        const { follow } = MotionState
+        this.standOffset = f32(
+            follow(this.gaitDampers.standRatio, this.standOffset, standRatio, dt)
+        )
+        this.speedFactor = f32(follow(this.gaitDampers.cadence, this.speedFactor, cadence, dt))
     }
 
     // followStepHeight (walk_state.h): a new step height eases while a foot is in the air, and is taken at once while

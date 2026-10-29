@@ -37,7 +37,7 @@ class Segment:
     seconds: float
 
 
-# Well inside the MINI's trot top speed (0.128 m/s, 1.33 rad/s), which the simulation shares, so neither clamps.
+# Well inside the MINI's trot top speed (0.143 m/s, 1.16 rad/s), which the simulation shares, so neither clamps.
 SCRIPT = (
     Segment("stand", ZERO, Mode.STAND, 2.0),
     Segment("forward", Velocity(0.03, 0.0, 0.0), Mode.WALK, 4.0),
@@ -57,13 +57,14 @@ SCRIPT = (
 # The stand pose, per joint: up to 4 degrees apart against the virtual robot (rr_femur).
 MAX_STAND_OFFSET_DEG = 6.0
 # The joints' motion from that stand pose, as an RMS over a segment aligned by script time, with the simulation holding
-# each segment as long as the robot did: up to 3 degrees against the virtual robot (the tibias).
-MAX_MOTION_RMS_DEG = 6.0
+# each segment as long as the robot did: up to 7 degrees against the virtual robot (the tibias in the turn, whose first
+# lift the simulation takes 23 ms after the robot, a lag that weighs the more the faster the trot steps).
+MAX_MOTION_RMS_DEG = 9.0
 # The same over a mean cycle (CYCLE_BINS samples between the front-right foot's lift-offs), so the cadence and the phase
 # drop out and the stride and lift remain: up to 3 degrees against the virtual robot.
 MAX_CYCLE_RMS_DEG = 6.0
-# Feet lifted per second: both step at 0.98 Hz (speed_model.SPEED's 1 Hz slowed by the joint speed cap), within
-# 0.01 Hz; a step of 0.1 in the speed the client sends changes it by 0.2 Hz.
+# Feet lifted per second: both step at 1.66 Hz (speed_model.SPEED's 2 Hz slowed by the joint speed cap), within
+# 0.01 Hz; a step of 0.1 in the speed the client sends changes it by 0.4 Hz.
 MAX_CADENCE_DIFF_HZ = 0.1
 # Each foot's lift-off within the cycle, relative to the front-right foot's: both trot the diagonal pairs half a cycle
 # apart and agree to 0.02 cycles. A leg in the wrong pair is 0.5 off, and the crawl's legs lift a quarter apart.

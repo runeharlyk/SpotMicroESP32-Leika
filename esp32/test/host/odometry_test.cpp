@@ -343,12 +343,14 @@ static void walkingPico(MotionService &motion, socket_message_WalkGaits gait = s
 }
 
 // The stance sweeps a foot through the whole stroke in the stance part of the cycle, so the body moves at
-// stroke x cycle rate / duty: STICK x max_step_length x (0.5 x 2) / 0.75 in trot at the slowest cadence. A stick
-// short of full and a low step height (sticks()), so the walk neither slows its clock for the servos' speed, which
-// the Pico's lift alone at the app's step height of 0.5 does, nor bounds the stroke to the legs' reach.
-static constexpr float STICK = 0.3f;
-static const float TROT_SPEED = STICK * PICO.max_step_length * 1.0f / 0.75f;
-static const float CRAWL_SPEED = STICK * PICO.max_step_length * 0.25f / 0.85f;
+// stroke x cycle rate / duty: STICK x max_step_length x (0.5 x cadence) / duty at the slowest speed, the Pico's stride
+// being all of max_step_length. A stick short of full and a low step height (sticks()), so the walk neither slows its
+// clock for the servos' speed, which the Pico's lift alone at the app's step height of 0.5 does, nor bounds the stroke
+// to the legs' reach.
+static constexpr float STICK = 0.25f;
+static constexpr float TROT_STANCE_RATE = 0.5f * TROT_CADENCE / TROT_DUTY;
+static const float TROT_SPEED = STICK * PICO.max_step_length * TROT_STANCE_RATE;
+static const float CRAWL_SPEED = STICK * PICO.max_step_length * 0.5f * CRAWL_CADENCE / CRAWL_DUTY;
 
 // Over whole gait cycles, after the 333 ms command filter has settled.
 static OdometryEstimate walked(MotionService &motion, const socket_message_ControllerData &input, int seconds) {
@@ -401,7 +403,7 @@ static void aTurnInPlaceTurnsCounterClockwiseWithoutTravelling() {
     MotionService motion;
     walkingPico(motion);
     const OdometryEstimate leg = walked(motion, sticks(0, 0, STICK), 2);
-    const float linearModel = STICK / 0.75f;
+    const float linearModel = STICK * TROT_STANCE_RATE;
     CHECK(leg.yaw / 2 > 0.92f * linearModel);
     CHECK(leg.yaw / 2 < 1.01f * linearModel);
     CHECK_NEAR(leg.x, 0, 2e-3);
@@ -473,7 +475,7 @@ static void theServiceFusesAFreshGyro() {
 static void aTurnByAPositiveRxIsCounterClockwiseToTheFeetAndTheGyro() {
     MotionService motion;
     walkingPico(motion);
-    const float gyroRate = 0.96f * STICK / 0.75f; // the turn the stroke chords give (above)
+    const float gyroRate = 0.96f * STICK * TROT_STANCE_RATE; // the turn the stroke chords give (above)
     run(motion, sticks(0, 0, STICK), TICKS_PER_S, gyroRate);
     const FusedEstimate start = motion.odometry();
     run(motion, sticks(0, 0, STICK), 2 * TICKS_PER_S, gyroRate);
@@ -509,7 +511,7 @@ static void aYawRateRippleWithTheTickDoesNotTurnTheHeading() {
     MotionService motion;
     walkingPico(motion);
     RipplingGyro gyro;
-    gyro.mean = 0.96f * STICK / 0.75f; // the turn the stroke chords give
+    gyro.mean = 0.96f * STICK * TROT_STANCE_RATE; // the turn the stroke chords give
     gyro.ripple = 0.1f;
     Imu imu(&gyro, nullptr);
     imu.begin(fake_timer::nowUs);

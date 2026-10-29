@@ -17,15 +17,21 @@ namespace {
 enum Mode { REST = 3, STAND = 4, WALK = 5 };
 enum Gait { TROT = 0, CRAWL = 1, AUTO = 2 };
 
+// The trot's and the crawl's tuning, as the gait settings give them.
+using Tunings = std::array<GaitTuning, 2>;
+
 struct Segment {
     Mode mode;
     Gait gait;
     CommandMsg cmd;
     float imu_x, imu_y;
     int ticks;
+    const Tunings *tunings = nullptr; // tuned at the segment's start; otherwise as before
 };
 
 constexpr float DT = 0.01f;
+// A shorter, quicker, lighter-footed trot and a shorter, slower-swinging crawl: AUTO's crawl band reaches 0.24.
+constexpr Tunings TUNED = {GaitTuning {0.6f, 0.6f, 3}, GaitTuning {0.8f, 0.9f, 0.8f}};
 
 // lx, ly, rx, ry, h, s, s1
 const Segment SCRIPT[] = {
@@ -51,13 +57,19 @@ const Segment SCRIPT[] = {
     // AUTO: a short stick starts the crawl once it has settled, a long one mid-walk stops it and walks on in the trot,
     // which centres the body the crawl shifted, and a short one again stops the trot for the crawl.
     {WALK, TROT, {0, 0, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 50},
-    {WALK, AUTO, {0, 0.1f, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 400},
+    {WALK, AUTO, {0, 0.05f, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 400},
     {WALK, AUTO, {0, 1, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 400},
-    {WALK, AUTO, {0.1f, 0, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 400},
+    {WALK, AUTO, {0.05f, 0, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 400},
     // A gait chosen mid-stride, from AUTO's crawl and then from the trot: the walk stops on all four feet, takes it
     // and walks on.
     {WALK, TROT, {0, 1, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 300},
     {WALK, CRAWL, {0, 1, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 800},
+    // Both gaits tuned while the trot walks: its stride eases in with the stroke, and its duty and cadence ease in.
+    // Then AUTO between the tuned gaits: a stick in the tuned crawl's band, and a full one.
+    {WALK, TROT, {0, 1, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 400},
+    {WALK, TROT, {0, 1, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 300, &TUNED},
+    {WALK, AUTO, {0, 0.15f, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 500},
+    {WALK, AUTO, {0, 1, 0, 0, 0.5f, 0.5f, 0.5f}, 0, 0, 300},
 };
 
 // MotionService's state and angle handling (esp32/src/motion.cpp), without its timer and peripherals.
@@ -97,6 +109,11 @@ struct Motion {
     void handleCommand(const CommandMsg &cmd) {
         command = cmd;
         state->handleCommand(cmd);
+    }
+
+    void tune(const Tunings &tunings) {
+        walk.useGaitTuning(WALK_GAIT::TROT, tunings[0]);
+        walk.useGaitTuning(WALK_GAIT::CRAWL, tunings[1]);
     }
 
     void setGait(Gait gait) {
@@ -173,12 +190,18 @@ int main(int argc, char **argv) {
             motion.handleCommand(cmd);
         }
         started = true;
+        if (segment.tunings) motion.tune(*segment.tunings);
         for (int t = 0; t < segment.ticks; t++, step++) {
             const std::optional<float> gyro = motion.gyro;
             motion.update(segment.imu_x, segment.imu_y, gait == CRAWL, step);
             const body_state_t &b = motion.body;
             printf("%s{\"step\":%d,\"mode\":%d,\"gait\":%d,\"walked\":%d,", first ? "" : ",", step, mode, gait,
                    static_cast<int>(motion.walk.gait()));
+            if (segment.tunings && t == 0) {
+                const Tunings &tuned = *segment.tunings;
+                printf("\"tunings\":[[%.9g,%.9g,%.9g],[%.9g,%.9g,%.9g]],", tuned[0].stride, tuned[0].stand_ratio,
+                       tuned[0].cadence, tuned[1].stride, tuned[1].stand_ratio, tuned[1].cadence);
+            }
             printf("\"cmd\":{\"lx\":%.9g,\"ly\":%.9g,\"rx\":%.9g,\"ry\":%.9g,\"h\":%.9g,\"s\":%.9g,\"s1\":%.9g},", cmd.lx,
                    cmd.ly, cmd.rx, cmd.ry, cmd.h, cmd.s, cmd.s1);
             printf("\"imu\":[%.9g,%.9g],", segment.imu_x, segment.imu_y);
@@ -193,9 +216,9 @@ int main(int argc, char **argv) {
                    motion.stance[3]);
             const gait_state_t &steps = motion.walk.steps();
             printf("\"walk\":{\"phase\":%.9g,\"step_x\":%.9g,\"step_z\":%.9g,\"step_angle\":%.9g,\"share\":%.9g,"
-                   "\"swing_height\":%.9g},",
+                   "\"swing_height\":%.9g,\"duty\":%.9g,\"cadence\":%.9g},",
                    motion.walk.phase(), steps.step_x, steps.step_z, steps.step_angle, motion.walk.strokeShare(),
-                   motion.walk.swingHeight());
+                   motion.walk.swingHeight(), motion.walk.standRatio(), motion.walk.cadence());
             const OdometryEstimate &o = motion.odometry.estimate();
             printf("\"odometry\":{\"x\":%.9g,\"y\":%.9g,\"yaw\":%.9g,\"distance\":%.9g},", o.x, o.y, o.yaw, o.distance);
             if (gyro)

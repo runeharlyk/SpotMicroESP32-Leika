@@ -14,6 +14,7 @@ from src.robot.firmware_gait import (
     MAX_JOINT_SPEED_DEG_S,
     MAX_STEP_LENGTH,
     STEP_HEIGHT,
+    TROT_SCHEDULE,
     BodyState,
     GaitController,
     GaitState,
@@ -26,7 +27,7 @@ from src.leika.backends.sim import MODEL_TO_FIRMWARE, TO_FIRMWARE_FEET
 from src.leika.speed_model import MAX_KNEE_BEND_DEG, MIN_KNEE_BEND_DEG
 
 
-def run(steps=200, dt=0.02, **command):
+def run(steps=400, dt=0.01, **command):
     gait = GaitState()
     for key, value in command.items():
         setattr(gait, key, value)
@@ -153,10 +154,10 @@ def test_a_lower_servo_supply_slows_a_full_command_to_its_lower_cap():
 
 
 def test_a_short_step_keeps_its_cadence():
-    """At full speed a trot cycle takes 0.5 s, so 3 s walk six cycles when the cap leaves the step alone."""
+    """At full speed a trot cycle takes 0.25 s, so 3 s walk twelve cycles when the cap leaves the step alone."""
     peak, cycles = joint_speeds(step_x=0.1 * MAX_STEP_LENGTH, step_height=0.2 * STEP_HEIGHT, step_velocity=1.0)
     assert peak < MAX_JOINT_SPEED_DEG_S
-    assert cycles == 6
+    assert cycles == 3 * TROT_SCHEDULE.cadence == 12
 
 
 @pytest.mark.parametrize("phase", [0.0, 0.75])

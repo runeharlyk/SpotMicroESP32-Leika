@@ -57,6 +57,14 @@ describe.each([esp32, mini, yertle] as Trace[])('firmware motion port ($variant)
             if (previous && tick.gait !== previous.gait) motion.setGait(tick.gait)
             if (!previous || !sameCommand(tick.cmd, previous.cmd))
                 motion.handleInput(controllerData(tick.cmd))
+            if (tick.tunings) {
+                const [trot, crawl] = tick.tunings.map(([stride, standRatio, cadence]) => ({
+                    stride,
+                    standRatio,
+                    cadence
+                }))
+                motion.useGaitTuning(trot, crawl)
+            }
             previous = tick
 
             const angles = motion.update(trace.dt, tick.imu as [number, number])

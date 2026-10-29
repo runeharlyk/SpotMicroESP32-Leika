@@ -62,6 +62,15 @@ class MotionService {
     /** How fast the servos turn a joint (deg/s), which caps the walk; from the control task, before update(). */
     void useServoSpeedLimit(float limit) { walkState.useServoSpeedLimit(limit); }
 
+    /**
+     * The trot's and the crawl's schedules as the gait settings tune them, a field of 0 the variant's default; from the
+     * control task, before update().
+     */
+    void useGaitTuning(const GaitTuning& trot, const GaitTuning& crawl) {
+        walkState.useGaitTuning(WALK_GAIT::TROT, trot);
+        walkState.useGaitTuning(WALK_GAIT::CRAWL, crawl);
+    }
+
     /** Whether update() applied a mode message since the last call. */
     bool takeModeApplied() { return std::exchange(modeApplied, false); }
 

@@ -70,7 +70,7 @@ def gait_cases():
     phases, feet, joints = [], [], []
     kin = fg.Kinematics()
     gait = fg.GaitState()
-    fg.set_mode(gait, fg.TROT)
+    fg.set_mode(gait, fg.TROT, fg.WALK_NN_TROT)
     gc = fg.GaitController()
     body = fg.BodyState()
     for cmd in GAIT_COMMANDS:

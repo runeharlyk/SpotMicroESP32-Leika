@@ -4,9 +4,10 @@
 // simulation/src/robot/firmware_gait.py (analytic_gait_action, gait_action, GaitController.step and generate_feet),
 // as driven by QuadrupedMjEnv._action_to_joints. That is walk_state.h's trot with the MINI's constants at the client's
 // height, speed and step height, its command smoothing, its joint speed cap and stop, and its reach bound, with each
-// foot placed relative to the Pico's leg as the firmware places it relative to the MINI's. The policy only reproduces
-// its training on exactly this baseline; esp32/test/host/spot_pico_test.cpp checks it against golden vectors from the
-// Python.
+// foot placed relative to the Pico's leg as the firmware places it relative to the MINI's, at the cadence the trot had
+// when the policy was trained (firmware_gait.WALK_NN_TROT), half the one it has by default since. The policy only
+// reproduces its training on exactly this baseline; esp32/test/host/spot_pico_test.cpp checks it against golden vectors
+// from the Python.
 
 #include <cmath>
 #include <kinematics.h>

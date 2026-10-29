@@ -39,10 +39,10 @@ def _to_port_frame(feet):
 def _replay(variant, firmware_filter):
     """Yields (port feet, traced feet, legs in stance, stroke headings, legs near a contact switch) per walking tick.
 
-    With firmware_filter the steps (after the command smoothing), the phase and the reach bound are the firmware's own
-    from the trace: its clock and its smoothing slow where a joint would outrun the servos and its bound shrinks a
-    stroke past the legs' reach, both through each variant's own kinematics, which this port has for the MINI only;
-    what is pinned is the feet's paths. Without, the port follows walk_state.h's handleCommand mapping of the sticks
+    With firmware_filter the steps (after the command smoothing), the duty, the phase and the reach bound are the
+    firmware's own from the trace: its clock and its smoothing slow where a joint would outrun the servos and its bound
+    shrinks a stroke past the legs' reach, both through each variant's own kinematics, which this port has for the MINI
+    only; what is pinned is the feet's paths. Without, the port follows walk_state.h's handleCommand mapping of the sticks
     and is driven as its own callers drive it.
     """
     trace = json.loads((TRACES / f"firmware-trace-{variant}.json").read_text())
@@ -77,6 +77,7 @@ def _replay_ticks(trace, controller, gait, body, step_length, step_height, firmw
 
         if firmware_filter:
             gait.step_x, gait.step_z, gait.step_angle = step_x, step_z, step_angle
+            gait.stand_frac = walk["duty"]
             controller.set_phase(walk["phase"])
             fg._reach_bound = lambda _gait, bound=(walk["share"], walk["swing_height"]): bound
         else:

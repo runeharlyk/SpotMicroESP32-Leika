@@ -17,7 +17,14 @@ import {
 } from '$lib/animation/player'
 import { kinConfig, type KinConfig, type Variant } from './kin-config'
 import { BodyState, inverseKinematics } from './kinematics'
-import { MotionState, RestState, StandState, WalkState, type CommandMsg } from './states'
+import {
+    MotionState,
+    RestState,
+    StandState,
+    WalkState,
+    type CommandMsg,
+    type GaitTuning
+} from './states'
 
 // MotionService (esp32/src/motion.cpp): servo direction per joint, and the change below which an
 // angle is not re-sent.
@@ -147,6 +154,15 @@ export class FirmwareMotion {
     /** MotionService::useServoSpeedLimit: how fast the servos turn a joint (deg/s), which caps the walk. */
     useServoSpeedLimit(limit: number) {
         this.walk.useServoSpeedLimit(limit)
+    }
+
+    /**
+     * MotionService::useGaitTuning: the trot's and the crawl's schedules as the gait settings tune them, a field of 0
+     * the variant's default; from the next tick on.
+     */
+    useGaitTuning(trot: GaitTuning, crawl: GaitTuning) {
+        this.walk.useGaitTuning(false, trot)
+        this.walk.useGaitTuning(true, crawl)
     }
 
     /** The schedule the legs walk, TROT or CRAWL, also when AUTO picked it. */

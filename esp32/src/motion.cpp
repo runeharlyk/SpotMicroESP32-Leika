@@ -97,7 +97,7 @@ void MotionService::startGoal(const Goal& next, uint32_t id) {
     // starts in, whose pace its timeout is reckoned at.
     walkState.set_auto_gait(false);
     const float rate = walkState.stanceRate(command.s);
-    goal.start(next, walkable ? config->max_step_length * rate : 1, rate);
+    goal.start(next, walkable ? walkState.fullStroke() * rate : 1, rate);
     if (walkable)
         driveGoal({}, 0);
     else

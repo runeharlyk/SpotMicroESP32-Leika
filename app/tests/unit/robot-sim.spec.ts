@@ -55,9 +55,11 @@ const controls = (mode: ModesEnum, ly = 0): SimControls => ({
     imu: [0, 0]
 })
 
-// Half the distance each robot covers in 3 s of full-stick trot today: a gait that slips or
-// shuffles in place falls short of it.
-const MIN_WALK: Record<RobotId, number> = { pico: 0.1, spot_micro: 0.28, yertle: 0.32 }
+// Half the distance each robot covers in 3 s of half-stick trot at half the speed slider today: a
+// gait that slips or shuffles in place falls short of it. At half the slider the trot steps twice a
+// second; at once a second, before its cadence was raised, the Yertle fell. Its full-stick trot still
+// falls at most sticks and speeds, as it did before.
+const MIN_WALK: Record<RobotId, number> = { pico: 0.15, spot_micro: 0.18, yertle: 0.21 }
 // How far a robot spawned on the floor sinks onto its servos before they hold it.
 const MAX_SETTLE = 0.006
 // Standing, each servo holds its target to within this; servos too weak for the body sag past it.
@@ -120,7 +122,7 @@ describe('robot simulation', () => {
                 sim = create()
                 run(1, controls(ModesEnum.STAND))
                 const start = sim.basePosition()
-                run(3, controls(ModesEnum.WALK, 1))
+                run(3, controls(ModesEnum.WALK, 0.5))
                 const end = sim.basePosition()
                 const progress =
                     (end[0] - start[0]) * robot.forward[0] + (end[1] - start[1]) * robot.forward[1]

@@ -40,6 +40,7 @@ from src.robot.firmware_gait import (
     analytic_gait_action,
     set_mode,
     TROT,
+    WALK_NN_TROT,
     DEFAULT_FEET,
     STAND_Z,
 )
@@ -99,7 +100,7 @@ class QuadrupedMjEnv(gym.Env):
         self.sim = SpotPicoSim(TERRAIN_MODEL_PATH) if terrain > 0 or stages else SpotPicoSim()
         self.gc = GaitController()
         self.gait = GaitState()
-        set_mode(self.gait, TROT)
+        set_mode(self.gait, TROT, WALK_NN_TROT)
         self.body = BodyState()
         self.np_random_, _ = gym.utils.seeding.np_random(seed)
         self.dr = DomainRandomizer(self.sim.model, dr_ranges) if randomize else None
@@ -135,7 +136,7 @@ class QuadrupedMjEnv(gym.Env):
             mujoco.mj_forward(self.sim.model, self.sim.data)
         self.gc = GaitController()
         self.gait = GaitState()
-        set_mode(self.gait, TROT)
+        set_mode(self.gait, TROT, WALK_NN_TROT)
         self.body = BodyState()
         self.gait_phase = 0.0
         self.prev_action[:] = 0.0

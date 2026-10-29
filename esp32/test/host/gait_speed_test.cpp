@@ -124,10 +124,13 @@ struct Walk {
 // lx, ly, rx, ry, h, s, s1
 CommandMsg command(float lx, float ly, float rx, float h, float s, float s1) { return {lx, ly, rx, 0, h, s, s1}; }
 
-// Two cycles at the slowest cadence, or as many as asked: a crawl cycle then takes 4 s, a trot cycle 1 s.
+// A cycle at the slowest speed, at the gait's default cadence (s): 4 s of the crawl, 0.5 s of the trot.
+float cycleS(Gait gait) { return 1 / (0.5f * (gait == CRAWL ? CRAWL_CADENCE : TROT_CADENCE)); }
+
+// Two cycles at the slowest speed, or as many as asked.
 Speeds walkThere(const KinConfig &config, Gait gait, const CommandMsg &cmd, int cycles = 2) {
     Walk walk(config, gait);
-    walk.hold(cmd, cycles * (gait == CRAWL ? 4.f : 1.f));
+    walk.hold(cmd, cycles * cycleS(gait));
     return walk.speeds;
 }
 
@@ -136,7 +139,7 @@ Speeds settledWalk(const KinConfig &config, Gait gait, const CommandMsg &cmd, in
     Walk walk(config, gait);
     walk.hold(cmd, 1);
     walk.speeds = Speeds();
-    walk.hold(cmd, cycles * (gait == CRAWL ? 4.f : 1.f));
+    walk.hold(cmd, cycles * cycleS(gait));
     return walk.speeds;
 }
 
@@ -186,9 +189,9 @@ void aShortStepKeepsItsCadence() {
         const CommandMsg cmd = command(0, 0.1f, 0, DEFAULT_H, 0.5f, 0.1f);
         Walk walk(*kinConfigFor(variant), TROT);
         walk.hold(cmd, 2);
-        // A trot at half speed takes 1 s a cycle, so 1 s on every foot is where it was.
+        // A whole cycle on, every foot is where it was.
         const body_state_t before = walk.body;
-        walk.hold(cmd, 1);
+        walk.hold(cmd, cycleS(TROT));
         CHECK(walk.speeds.peak_deg_s < WalkState::MAX_JOINT_SPEED_DEG_S);
         for (int leg = 0; leg < 4; leg++)
             for (int axis = 0; axis < 3; axis++)
@@ -197,16 +200,36 @@ void aShortStepKeepsItsCadence() {
 }
 
 // The reach bound shortens only the strokes the legs cannot reach: a full forward trot at the app's settings keeps its
-// whole stroke on every variant, so the body walks the step length in each stance.
+// whole stroke on every variant, so the body walks the step length, its stride's share of max_step_length, in each
+// stance.
 void aFullForwardTrotKeepsItsStroke() {
-    constexpr float TROT_DUTY = 0.75f;
     for (const KinematicsVariant variant : VARIANTS) {
         const KinConfig &config = *kinConfigFor(variant);
+        const GaitTuning trot = WalkState::defaultTuning(WALK_GAIT::TROT, config);
         const Speeds forward = settledWalk(config, TROT, command(0, 1, 0, DEFAULT_H, 0.5f, DEFAULT_S1), 8);
-        const float stroked = forward.forwardSpeed(DT) * TROT_DUTY / forward.cyclesPerSecond(DT);
-        if (std::fabs(stroked / config.max_step_length - 1) > 0.02f)
-            std::printf("%s: strokes %.4f m of %.4f\n", variantName(variant), stroked, config.max_step_length);
-        CHECK(std::fabs(stroked / config.max_step_length - 1) <= 0.02f);
+        const float stroked = forward.forwardSpeed(DT) * trot.stand_ratio / forward.cyclesPerSecond(DT);
+        const float stroke = trot.stride * config.max_step_length;
+        if (std::fabs(stroked / stroke - 1) > 0.02f)
+            std::printf("%s: strokes %.4f m of %.4f\n", variantName(variant), stroked, stroke);
+        CHECK(std::fabs(stroked / stroke - 1) <= 0.02f);
+    }
+}
+
+// The trot steps fast enough over the speed slider's range to keep the body from tipping about the diagonal pair it
+// stands on, which in the app's simulation it did below a full slider: half the slider asks twice a second, which a
+// full one asked before. A short step walks it; a full forward stick at the app's settings, which the joints' cap
+// slows, walks at least the 1.13 to 1.16 cycles per second a full slider walked before, where half of it walked 0.85
+// to 0.87.
+void aTrotAtHalfTheSpeedSliderStepsAsAFullOneDid() {
+    for (const KinematicsVariant variant : VARIANTS) {
+        const KinConfig &config = *kinConfigFor(variant);
+        const Speeds shortStep = settledWalk(config, TROT, command(0, 0.1f, 0, DEFAULT_H, 0.5f, 0.1f), 8);
+        const Speeds fullStick = settledWalk(config, TROT, command(0, 1, 0, DEFAULT_H, 0.5f, DEFAULT_S1), 8);
+        if (shortStep.cyclesPerSecond(DT) < 1.98f || fullStick.cyclesPerSecond(DT) < 1.13f)
+            std::printf("%s at half the speed slider: a short step %.2f cycles/s, a full stick %.2f\n",
+                        variantName(variant), shortStep.cyclesPerSecond(DT), fullStick.cyclesPerSecond(DT));
+        CHECK(shortStep.cyclesPerSecond(DT) >= 1.98f);
+        CHECK(fullStick.cyclesPerSecond(DT) >= 1.13f);
     }
 }
 
@@ -216,7 +239,7 @@ void stoppingLandsEveryFootWithoutAJump() {
     for (const KinematicsVariant variant : VARIANTS) {
         const KinConfig &config = *kinConfigFor(variant);
         for (const Gait gait : {TROT, CRAWL}) {
-            const float cycle = gait == CRAWL ? 4.f : 1.f;
+            const float cycle = cycleS(gait);
             for (int moment = 0; moment < 16; moment++) {
                 Walk walk(config, gait);
                 walk.hold(command(0, 1, 0, DEFAULT_H, 0.5f, DEFAULT_S1), cycle * (1 + moment / 16.f));
@@ -255,7 +278,7 @@ void enteringOrSwitchingAGaitLiftsNoFootAtOnce() {
             CHECK(under);
         };
         for (const Gait gait : {TROT, CRAWL}) {
-            const float cycle = gait == CRAWL ? 4.f : 1.f;
+            const float cycle = cycleS(gait);
             for (int moment = 0; moment < 16; moment++) {
                 const float walked = cycle * (1 + moment / 16.f);
 
@@ -288,7 +311,7 @@ void enteringOrSwitchingAGaitLiftsNoFootAtOnce() {
                 checkUnderCap(chosen, gait, "chose the other gait mid-stride", moment);
                 CHECK(chosen.walk.gait() == (other == TROT ? WALK_GAIT::TROT : WALK_GAIT::CRAWL));
                 chosen.speeds = Speeds();
-                chosen.hold(forward, 2 * (other == CRAWL ? 4.f : 1.f));
+                chosen.hold(forward, 2 * cycleS(other));
                 CHECK(chosen.speeds.lifts > 0);
                 CHECK(chosen.speeds.reached);
 
@@ -389,6 +412,7 @@ int main(int argc, char **argv) {
     everyFullStickIsReachableAndUnderTheCap();
     aShortStepKeepsItsCadence();
     aFullForwardTrotKeepsItsStroke();
+    aTrotAtHalfTheSpeedSliderStepsAsAFullOneDid();
     stoppingLandsEveryFootWithoutAJump();
     enteringOrSwitchingAGaitLiftsNoFootAtOnce();
     theDefaultSupplyKeepsTheCap();

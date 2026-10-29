@@ -44,9 +44,11 @@ def test_the_simulation_and_the_firmware_stay_within_the_thresholds(simulation, 
 
 
 def test_it_measures_each_sides_cadence_as_its_gait_sets_it(simulation, virtual_mini):
-    """Both walk the commanded clock slowed where a joint would outrun the cap, both through the MINI's legs."""
-    factor, _ = speed_model.GAITS[Gait.TROT]
-    commanded_hz = max(speed_model.SPEED, 0.5) * factor
+    """Both walk the commanded clock slowed where a joint would outrun the cap, both through the MINI's legs, within the
+    3 % the speed model holds to against the firmware's traces (test_speed_model.py): its slowdown takes each joint's
+    peak over 400 stretches of a cycle, where the walk slows each tick by its joints' travel over the tick, which at
+    the trot's 2 Hz spans 8 of them; 2.6 % sideways."""
+    commanded_hz = max(speed_model.SPEED, 0.5) * speed_model.default_tuning(sim_vs_real.VARIANT, Gait.TROT).cadence
     segments = _segments(sim_vs_real.compare(simulation, virtual_mini))
     for step in sim_vs_real.SCRIPT:
         if step.name not in WALKING:
@@ -55,7 +57,7 @@ def test_it_measures_each_sides_cadence_as_its_gait_sets_it(simulation, virtual_
         slowed = speed_model.slowdown(sim_vs_real.VARIANT, Gait.TROT, sticks, STAND_HEIGHT)
         assert slowed < 0.99
         for stepping in (segments[step.name].sim_stepping, segments[step.name].robot_stepping):
-            assert stepping.cadence_hz == pytest.approx(commanded_hz * slowed, rel=0.01)
+            assert stepping.cadence_hz == pytest.approx(commanded_hz * slowed, rel=0.03)
 
 
 def test_a_leg_stepping_with_the_wrong_pair_breaches(simulation, virtual_mini):
@@ -84,7 +86,7 @@ def test_a_single_reversed_joint_breaches(simulation, virtual_mini, joint):
 
 # The trot starting on the other diagonal pair: the cycles and the foot phases agree, only the script time tells.
 def test_a_gait_half_a_cycle_out_breaches(simulation, virtual_mini):
-    half = 0.5 / (max(speed_model.SPEED, 0.5) * speed_model.GAITS[Gait.TROT][0])
+    half = 0.5 / (max(speed_model.SPEED, 0.5) * speed_model.default_tuning(sim_vs_real.VARIANT, Gait.TROT).cadence)
 
     def ahead(trace):
         kept = trace.t >= half

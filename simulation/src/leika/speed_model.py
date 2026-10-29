@@ -1,10 +1,11 @@
 """The firmware walk gait's velocity (esp32/include/motion_states/walk_state.h), for driving the real robot.
 
-The sticks set the stroke: step_x = ly * max_step_length, step_z = -lx * max_step_length, step_angle = rx, in the
-firmware's body frame (x forward, y up, z left), so a stick to the right strafes right and a positive rx turns left. A
-stance sweeps each foot through the stroke in the stance part of the cycle (duty), and the body moves at the stance
-feet's speed, so vx = step_x * rate / duty. The cycle rate is max(s, 0.5) * speed_factor; the client holds s at 0.5,
-the slowest the gait allows.
+The sticks set the stroke: step_x = ly * stride * max_step_length, step_z = -lx * stride * max_step_length,
+step_angle = rx * stride, in the firmware's body frame (x forward, y up, z left), so a stick to the right strafes right
+and a positive rx turns left. A stance sweeps each foot through the stroke in the stance part of the cycle (duty), and
+the body moves at the stance feet's speed, so vx = step_x * rate / duty. The cycle rate is max(s, 0.5) * cadence; the
+client holds s at 0.5, the slowest the gait allows. The stride, duty and cadence are the gait's tuning, the robot's gait
+settings (GaitTuning), each defaulting as WalkState::defaultTuning does.
 
 That holds while every foot stays in reach and the joints keep under walk_state.h's cap: three quarters of the servo
 controller's slew limit, which follows the servos' supply (servo_output.h); 540 deg/s at the default 6 V. Where the
@@ -40,7 +41,10 @@ GEOMETRY = {
 }
 # Yertle's knee servo turns with its femur (KinConfig::kneeFollowsFemur).
 KNEE_FOLLOWS_FEMUR = {"SPOTMICRO_YERTLE"}
-GAITS = {Gait.TROT: (2.0, 0.75), Gait.CRAWL: (0.5, 0.85)}  # speed factor, duty
+# walk_state.h's schedules by default, cycles per second at a full speed slider and duty, and the share of the body
+# length a variant's default stride keeps between the same side's feet where their swings reach furthest.
+SCHEDULES = {Gait.TROT: (4.0, 0.75), Gait.CRAWL: (0.5, 0.85)}
+SIDE_FEET_GAP_SHARE = 0.15
 STEP_DEPTH = 0.002
 TROT_OFFSETS = (0.0, 0.5, 0.5, 0.0)
 CRAWL_OFFSETS = (0.25, 0.75, 0.5, 0.0)  # WalkState::set_mode_crawl's default order
@@ -50,7 +54,7 @@ MIN_KNEE_BEND_DEG, MAX_KNEE_BEND_DEG = 10.0, 148.0
 DEG2RAD_F = 0.0174532
 # Points sampled along a cycle, and the halvings that find the sticks for a velocity.
 SAMPLES = 400
-HALVINGS = 24
+HALVINGS = 30
 BEZIER_STEPS = np.array([-1.0, -1.4, -1.5, -1.5, -1.5, 0.0, 0.0, 0.0, 1.5, 1.5, 1.4, 1.0])
 BEZIER_HEIGHTS = np.array([0.0, 0.0, 0.9, 0.9, 0.9, 0.9, 0.9, 1.1, 1.1, 1.1, 0.0, 0.0])
 BINOMIALS = np.array([1, 11, 55, 165, 330, 462, 462, 330, 165, 55, 11, 1], dtype=float)
@@ -87,6 +91,34 @@ SWING_LIFT = _bezier_samples(BEZIER_HEIGHTS, SWING_SAMPLES)
 
 
 @dataclass(frozen=True)
+class GaitTuning:
+    """A gait's schedule, as the robot's gait settings tune it (WalkState's GaitTuning): the share of max_step_length a
+    full stick strokes, the share of the cycle a foot stands, and the cycles per second at a full speed slider. A field
+    of 0 is the variant's default (WalkState::useGaitTuning)."""
+    stride: float = 0.0
+    stand_ratio: float = 0.0
+    cadence: float = 0.0
+
+
+def default_tuning(variant: str, gait: Gait) -> GaitTuning:
+    """WalkState::defaultTuning: the stride keeps the same side's front and rear feet SIDE_FEET_GAP_SHARE of the body
+    length apart where their swings reach SWING_OVERSHOOT half strokes past their spots."""
+    length = GEOMETRY[variant][4]
+    stride = min(1.0, (1 - SIDE_FEET_GAP_SHARE) * length / (SWING_OVERSHOOT * max_step_length(variant)))
+    cadence, duty = SCHEDULES[gait]
+    return GaitTuning(stride, duty, cadence)
+
+
+def tuned(variant: str, gait: Gait, tuning: GaitTuning | None = None) -> GaitTuning:
+    """The schedule the gait walks: the tuning, its fields of 0 (or no tuning) the variant's defaults."""
+    fallback = default_tuning(variant, gait)
+    if tuning is None:
+        return fallback
+    return GaitTuning(tuning.stride or fallback.stride, tuning.stand_ratio or fallback.stand_ratio,
+                      tuning.cadence or fallback.cadence)
+
+
+@dataclass(frozen=True)
 class Sticks:
     lx: float
     ly: float
@@ -114,14 +146,15 @@ def max_step_length(variant: str) -> float:
     return 0.8 * max_leg_reach(variant)
 
 
-def _rate(gait: Gait) -> float:
-    return max(SPEED, 0.5) * GAITS[gait][0]
+def _rate(schedule: GaitTuning) -> float:
+    return max(SPEED, 0.5) * schedule.cadence
 
 
-def per_stick(variant: str, gait: Gait) -> tuple[float, float]:
+def per_stick(variant: str, gait: Gait, tuning: GaitTuning | None = None) -> tuple[float, float]:
     """Metres per second of body speed, and radians per second of turn, for a full stick."""
-    duty = GAITS[gait][1]
-    return max_step_length(variant) * _rate(gait) / duty, _rate(gait) / duty
+    schedule = tuned(variant, gait, tuning)
+    stances = _rate(schedule) / schedule.stand_ratio
+    return schedule.stride * max_step_length(variant) * stances, schedule.stride * stances
 
 
 def _legs(variant: str) -> tuple[np.ndarray, np.ndarray]:
@@ -132,11 +165,11 @@ def _legs(variant: str) -> tuple[np.ndarray, np.ndarray]:
     return mounts, mounts + sides * [0, coxa]
 
 
-def _strokes(variant: str, sticks: Sticks) -> tuple[np.ndarray, np.ndarray]:
+def _strokes(variant: str, sticks: Sticks, stride: float) -> tuple[np.ndarray, np.ndarray]:
     """Each foot's stroke (WalkState::strokeOf) at the settled command."""
     homes = _legs(variant)[1]
-    return (sticks.ly * max_step_length(variant) - sticks.rx * homes[:, 1],
-            -sticks.lx * max_step_length(variant) + sticks.rx * homes[:, 0])
+    return (stride * (sticks.ly * max_step_length(variant) - sticks.rx * homes[:, 1]),
+            stride * (-sticks.lx * max_step_length(variant) + sticks.rx * homes[:, 0]))
 
 
 def reach_spheres(variant: str) -> tuple[float, float]:
@@ -151,7 +184,8 @@ def reach_spheres(variant: str) -> tuple[float, float]:
             coxa ** 2 + (femur_to_foot(MAX_KNEE_BEND_DEG) + coxa_offset) ** 2)
 
 
-def reach_bound(variant: str, gait: Gait, sticks: Sticks, height: float) -> tuple[float, float]:
+def reach_bound(variant: str, gait: Gait, sticks: Sticks, height: float,
+                tuning: GaitTuning | None = None) -> tuple[float, float]:
     """The share of the stroke the firmware walks these sticks with, and the step height (m), as
     WalkState::boundToReach keeps every foot in reach."""
     coxa = GEOMETRY[variant][0]
@@ -161,7 +195,7 @@ def reach_bound(variant: str, gait: Gait, sticks: Sticks, height: float) -> tupl
     room = np.sqrt(max(0.0, reach_out_sq - (body_height + STEP_DEPTH) ** 2))
     least_offset = np.sqrt(max(0.0, reach_in_sq - body_height ** 2))
 
-    stroke_x, stroke_z = _strokes(variant, sticks)
+    stroke_x, stroke_z = _strokes(variant, sticks, tuned(variant, gait, tuning).stride)
     stroke = np.hypot(stroke_x, stroke_z)
     half = stroke / 2
     reach = SWING_OVERSHOOT * half
@@ -197,17 +231,19 @@ def leg_angles(variant: str, x, y, z) -> np.ndarray:
     return np.degrees(np.stack([hip, thigh, knee]))
 
 
-def joint_speeds(variant: str, gait: Gait, sticks: Sticks, height: float) -> np.ndarray:
+def joint_speeds(variant: str, gait: Gait, sticks: Sticks, height: float,
+                 tuning: GaitTuning | None = None) -> np.ndarray:
     """The fastest joint's speed (deg/s) through each of SAMPLES stretches of a cycle, at the commanded clock.
 
     Every foot where walk_state.h puts it, through the firmware's kinematics, with the body level at `height` and the
     stroke and step height bounded to the legs' reach; the crawl's body shift is left out.
     """
-    duty = GAITS[gait][1]
+    schedule = tuned(variant, gait, tuning)
+    duty = schedule.stand_ratio
     reach = max_leg_reach(variant)
     mounts, homes = _legs(variant)
-    scale, step_height = reach_bound(variant, gait, sticks, height)
-    stroke_x, stroke_z = _strokes(variant, sticks)
+    scale, step_height = reach_bound(variant, gait, sticks, height, schedule)
+    stroke_x, stroke_z = _strokes(variant, sticks, schedule.stride)
     half = (scale * np.hypot(stroke_x, stroke_z) / 2)[:, None]
     heading = np.arctan2(stroke_z, stroke_x)[:, None]
     walking = half > 0
@@ -228,61 +264,63 @@ def joint_speeds(variant: str, gait: Gait, sticks: Sticks, height: float) -> np.
     up = lift - reach * (0.45 + 0.45 * height)
     x = np.where(np.arange(4)[:, None] % 2 == 1, outward, -outward)
     angles = leg_angles(variant, x, up, forward)
-    return np.abs(np.diff(angles, axis=-1)).max(axis=(0, 1)) * SAMPLES * _rate(gait)
+    return np.abs(np.diff(angles, axis=-1)).max(axis=(0, 1)) * SAMPLES * _rate(schedule)
 
 
 def slowdown(variant: str, gait: Gait, sticks: Sticks, height: float,
-             supply_volts: float = DEFAULT_SUPPLY_VOLTS) -> float:
+             supply_volts: float = DEFAULT_SUPPLY_VOLTS, tuning: GaitTuning | None = None) -> float:
     """The share of the commanded cadence the firmware walks these sticks at: 1 when the servos follow all of it.
 
     Each stretch runs at the most 64ths of the clock that keep its fastest joint at the cap the servos' supply sets, as
     WalkState::step finds.
     """
-    allowed = max_joint_speed(supply_volts) / np.maximum(joint_speeds(variant, gait, sticks, height), 1e-9)
+    allowed = max_joint_speed(supply_volts) / np.maximum(joint_speeds(variant, gait, sticks, height, tuning), 1e-9)
     parts = np.where(allowed >= 1, SLOWDOWN_PARTS, np.maximum(np.floor(allowed * SLOWDOWN_PARTS), 1))
     return float(1 / np.mean(SLOWDOWN_PARTS / parts))
 
 
 def walked_share(variant: str, gait: Gait, sticks: Sticks, height: float,
-                 supply_volts: float = DEFAULT_SUPPLY_VOLTS) -> float:
+                 supply_volts: float = DEFAULT_SUPPLY_VOLTS, tuning: GaitTuning | None = None) -> float:
     """The share of the sticks' velocity the firmware walks: its stroke bounded to the legs' reach, at its slowed
     cadence."""
-    return reach_bound(variant, gait, sticks, height)[0] * slowdown(variant, gait, sticks, height, supply_volts)
+    return (reach_bound(variant, gait, sticks, height, tuning)[0] *
+            slowdown(variant, gait, sticks, height, supply_volts, tuning))
 
 
 def velocity_of(variant: str, gait: Gait, sticks: Sticks, height: float,
-                supply_volts: float = DEFAULT_SUPPLY_VOLTS) -> Velocity:
-    linear, angular = per_stick(variant, gait)
-    share = walked_share(variant, gait, sticks, height, supply_volts)
+                supply_volts: float = DEFAULT_SUPPLY_VOLTS, tuning: GaitTuning | None = None) -> Velocity:
+    linear, angular = per_stick(variant, gait, tuning)
+    share = walked_share(variant, gait, sticks, height, supply_volts, tuning)
     return Velocity(sticks.ly * linear * share, -sticks.lx * linear * share, sticks.rx * angular * share)
 
 
 def sticks_for(variant: str, gait: Gait, velocity: Velocity, height: float,
-               supply_volts: float = DEFAULT_SUPPLY_VOLTS) -> Sticks:
+               supply_volts: float = DEFAULT_SUPPLY_VOLTS, tuning: GaitTuning | None = None) -> Sticks:
     """The sticks that walk this velocity, or as near as the gait gets in its direction.
 
     A longer stick in the same direction walks no slower even where the firmware slows it or bounds its stroke, so the
     stick is found by halving between none and the longest in that direction.
     """
-    linear, angular = per_stick(variant, gait)
+    linear, angular = per_stick(variant, gait, tuning)
     wanted = Sticks(-velocity.vy / linear, velocity.vx / linear, velocity.yaw_rate / angular)
     longest = max(abs(wanted.lx), abs(wanted.ly), abs(wanted.rx))
     if longest == 0:
         return wanted
     low, high = 0.0, 1.0 / longest
-    if high * walked_share(variant, gait, wanted.scaled(high), height, supply_volts) <= 1:
+    if high * walked_share(variant, gait, wanted.scaled(high), height, supply_volts, tuning) <= 1:
         return wanted.scaled(high)
     for _ in range(HALVINGS):
         share = (low + high) / 2
-        if share * walked_share(variant, gait, wanted.scaled(share), height, supply_volts) < 1:
+        if share * walked_share(variant, gait, wanted.scaled(share), height, supply_volts, tuning) < 1:
             low = share
         else:
             high = share
     return wanted.scaled(low)
 
 
-def max_velocity(variant: str, gait: Gait, height: float, supply_volts: float = DEFAULT_SUPPLY_VOLTS) -> Velocity:
+def max_velocity(variant: str, gait: Gait, height: float, supply_volts: float = DEFAULT_SUPPLY_VOLTS,
+                 tuning: GaitTuning | None = None) -> Velocity:
     """The fastest the gait walks along each axis on its own, at this body height."""
-    return Velocity(velocity_of(variant, gait, Sticks(0.0, 1.0, 0.0), height, supply_volts).vx,
-                    velocity_of(variant, gait, Sticks(-1.0, 0.0, 0.0), height, supply_volts).vy,
-                    velocity_of(variant, gait, Sticks(0.0, 0.0, 1.0), height, supply_volts).yaw_rate)
+    return Velocity(velocity_of(variant, gait, Sticks(0.0, 1.0, 0.0), height, supply_volts, tuning).vx,
+                    velocity_of(variant, gait, Sticks(-1.0, 0.0, 0.0), height, supply_volts, tuning).vy,
+                    velocity_of(variant, gait, Sticks(0.0, 0.0, 1.0), height, supply_volts, tuning).yaw_rate)

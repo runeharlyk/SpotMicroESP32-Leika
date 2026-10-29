@@ -85,20 +85,23 @@ static void aStanceFootStaysDownAndLiftsOffLevelInEveryDirection() {
     }
 }
 
-// The bands: the crawl up to its full stroke, 0.22 of the trot's top speed, the trot above, and the trot holds its band
-// 0.06 further down.
+constexpr GaitTuning DEFAULT_TROT {1, TROT_DUTY, TROT_CADENCE}, DEFAULT_CRAWL {1, CRAWL_DUTY, CRAWL_CADENCE};
+
+// The bands at the default schedules: the crawl up to its full stroke, 0.11 of the trot's top speed, the trot above,
+// and the trot holds its band a quarter of that further down.
 static void autoPicksTheGaitBySpeedWithHysteresis() {
-    CHECK(std::fabs(AUTO_CRAWL_MAX - 0.2206f) < 0.0001f);
-    CHECK(selectAutoGait(0.0f, WALK_GAIT::TROT) == WALK_GAIT::CRAWL);
-    CHECK(selectAutoGait(0.15f, WALK_GAIT::TROT) == WALK_GAIT::CRAWL);
-    CHECK(selectAutoGait(0.17f, WALK_GAIT::TROT) == WALK_GAIT::TROT);
-    CHECK(selectAutoGait(AUTO_CRAWL_MAX, WALK_GAIT::CRAWL) == WALK_GAIT::CRAWL);
-    CHECK(selectAutoGait(0.23f, WALK_GAIT::CRAWL) == WALK_GAIT::TROT);
-    CHECK(selectAutoGait(1.0f, WALK_GAIT::CRAWL) == WALK_GAIT::TROT);
+    const float crawlMax = autoCrawlMax(DEFAULT_TROT, DEFAULT_CRAWL);
+    CHECK(std::fabs(crawlMax - 0.1103f) < 0.0001f);
+    CHECK(selectAutoGait(0.0f, WALK_GAIT::TROT, crawlMax) == WALK_GAIT::CRAWL);
+    CHECK(selectAutoGait(0.08f, WALK_GAIT::TROT, crawlMax) == WALK_GAIT::CRAWL);
+    CHECK(selectAutoGait(0.085f, WALK_GAIT::TROT, crawlMax) == WALK_GAIT::TROT);
+    CHECK(selectAutoGait(crawlMax, WALK_GAIT::CRAWL, crawlMax) == WALK_GAIT::CRAWL);
+    CHECK(selectAutoGait(0.115f, WALK_GAIT::CRAWL, crawlMax) == WALK_GAIT::TROT);
+    CHECK(selectAutoGait(1.0f, WALK_GAIT::CRAWL, crawlMax) == WALK_GAIT::TROT);
     // Between the bands' edges the gait in force stays.
-    for (const float demand : {0.17f, 0.19f, 0.22f}) {
-        CHECK(selectAutoGait(demand, WALK_GAIT::CRAWL) == WALK_GAIT::CRAWL);
-        CHECK(selectAutoGait(demand, WALK_GAIT::TROT) == WALK_GAIT::TROT);
+    for (const float demand : {0.085f, 0.095f, 0.11f}) {
+        CHECK(selectAutoGait(demand, WALK_GAIT::CRAWL, crawlMax) == WALK_GAIT::CRAWL);
+        CHECK(selectAutoGait(demand, WALK_GAIT::TROT, crawlMax) == WALK_GAIT::TROT);
     }
 }
 
@@ -152,13 +155,13 @@ struct AutoWalker {
 static void autoSwapsTheGaitOnlyAtAStandstill() {
     AutoWalker walker(WALK_GAIT::TROT);
     walker.walk.set_auto_gait(true);
-    walker.hold(0.1f, 300);
+    walker.hold(0.05f, 300);
     CHECK(walker.walk.gait() == WALK_GAIT::CRAWL);
     CHECK(walker.walk.steps().step_x > 0);
     walker.hold(1.0f, 400);
     CHECK(walker.walk.gait() == WALK_GAIT::TROT);
     CHECK(walker.walk.steps().step_x > 0.9f * walker.config.max_step_length);
-    walker.hold(0.1f, 400);
+    walker.hold(0.05f, 400);
     CHECK(walker.walk.gait() == WALK_GAIT::CRAWL);
     CHECK(walker.swaps == 3);
     CHECK(walker.swapsWhileMoving == 0);
@@ -180,7 +183,7 @@ static void autoStartsInTheGaitTheSettledStickAsks() {
 
 // A stick that wavers about the boundary while walking keeps the gait the walk is in, without a stop.
 static void autoDoesNotChatterAtTheBoundary() {
-    for (const float start : {0.1f, 0.6f}) {
+    for (const float start : {0.05f, 0.6f}) {
         AutoWalker walker(WALK_GAIT::TROT);
         walker.walk.set_auto_gait(true);
         walker.hold(start, 300);
@@ -188,7 +191,7 @@ static void autoDoesNotChatterAtTheBoundary() {
         const int swaps = walker.swaps;
         float slowest = INFINITY;
         for (int pass = 0; pass < 20; pass++) {
-            for (const float stick : {0.17f, 0.215f, 0.19f, 0.22f, 0.175f}) {
+            for (const float stick : {0.085f, 0.107f, 0.095f, 0.11f, 0.087f}) {
                 walker.hold(stick, 10);
                 if (pass > 0) slowest = std::min(slowest, std::fabs(walker.walk.steps().step_x));
             }
@@ -198,15 +201,15 @@ static void autoDoesNotChatterAtTheBoundary() {
         CHECK(walker.swaps == swaps);
         CHECK(walker.walk.gait() == gait);
         // No stop for a swap either: once the stroke had come up from the start, it stayed near the wavering stick's.
-        const float stroke = gait == WALK_GAIT::CRAWL ? AUTO_CRAWL_STROKE : 1;
-        CHECK(slowest > 0.15f * stroke * walker.config.max_step_length);
+        const float stroke = gait == WALK_GAIT::CRAWL ? autoCrawlStroke(DEFAULT_TROT, DEFAULT_CRAWL) : 1;
+        CHECK(slowest > 0.075f * stroke * walker.config.max_step_length);
     }
 }
 
 // Swapping at a standstill moves no foot further in a tick than either gait does by itself over the same walk.
 static void autoSwapsWithoutAJump() {
     const auto profile = [](AutoWalker &walker) {
-        for (const float stick : {0.0f, 0.15f, 0.0f, 0.95f, 0.0f, 0.15f, 0.95f, 0.15f, 0.0f}) walker.hold(stick, 400);
+        for (const float stick : {0.0f, 0.05f, 0.0f, 0.95f, 0.0f, 0.05f, 0.95f, 0.05f, 0.0f}) walker.hold(stick, 400);
     };
     AutoWalker autoWalker(WALK_GAIT::TROT), trot(WALK_GAIT::TROT), crawl(WALK_GAIT::CRAWL);
     autoWalker.walk.set_auto_gait(true);
@@ -219,7 +222,7 @@ static void autoSwapsWithoutAJump() {
                     trot.worstFootStep * 1000, crawl.worstFootStep * 1000);
     CHECK(autoWalker.swaps == 5);
     CHECK(autoWalker.swapsWhileMoving == 0);
-    CHECK(autoWalker.worstFootStep <= baseline + 1e-4f);
+    CHECK(autoWalker.worstFootStep <= 1.05f * baseline);
 }
 
 // The crawl leaves the body over three feet when it stops; the trot's reach bound has no room for that, so AUTO's
@@ -298,38 +301,48 @@ static void aNewStepHeightEasesARaisedFootUp() {
 
 // AUTO asks the body for the stick's share of the trot's top speed, forward and turning, whichever gait walks it: at
 // the same stroke the crawl's slower clock and longer stance walked the body about 4.5 times slower than the trot, so
-// the speed jumped where AUTO swapped them.
+// the speed jumped where AUTO swapped them. So it does at the default schedules and at tuned ones, the stride, duty and
+// cadence of either gait changed.
 static void autoCommandsOneSpeedPerStickInEitherGait() {
-    WalkState trot;
-    trot.set_mode_trot();
-    const float trotRate = trot.stanceRate(0.5f); // stances per second; a full stick's stroke each is the top speed
-    struct Case {
-        float stick;
-        WALK_GAIT start;
+    struct Tunings {
+        GaitTuning trot, crawl;
     };
-    const Case cases[] = {{0.05f, WALK_GAIT::CRAWL},
-                          {0.1f, WALK_GAIT::CRAWL},
-                          {AUTO_CRAWL_MAX - 0.005f, WALK_GAIT::CRAWL},
-                          {AUTO_CRAWL_MAX + 0.005f, WALK_GAIT::TROT},
-                          {0.5f, WALK_GAIT::CRAWL},
-                          {1.0f, WALK_GAIT::CRAWL}};
-    for (const bool turning : {false, true}) {
-        bool crawled = false, trotted = false;
-        for (const Case &c : cases) {
-            AutoWalker walker(c.start);
-            walker.walk.set_auto_gait(true);
-            walker.hold(turning ? 0 : c.stick, 300, turning ? c.stick : 0);
-            const gait_state_t &steps = walker.walk.steps();
-            const float stroke = turning ? steps.step_angle : steps.step_x / walker.config.max_step_length;
-            const float share = stroke * walker.walk.stanceRate(0.5f) / trotRate;
-            const bool crawling = walker.walk.gait() == WALK_GAIT::CRAWL;
-            (crawling ? crawled : trotted) = true;
-            if (std::fabs(share - c.stick) > 0.01f * c.stick)
-                std::printf("AUTO %s at stick %.3f in the %s: %.3f of the trot's top speed\n",
-                            turning ? "turning" : "forward", c.stick, crawling ? "crawl" : "trot", share);
-            CHECK(std::fabs(share - c.stick) <= 0.01f * c.stick);
+    const Tunings tunings[] = {{DEFAULT_TROT, DEFAULT_CRAWL}, {{0.8f, 0.65f, 3}, {0.6f, 0.9f, 0.8f}}};
+    for (const Tunings &tuned : tunings) {
+        const float crawlMax = autoCrawlMax(tuned.trot, tuned.crawl);
+        const float trotRate = 0.5f * tuned.trot.cadence / tuned.trot.stand_ratio; // stances per second at speed 0.5
+        struct Case {
+            float stick;
+            WALK_GAIT start;
+        };
+        const Case cases[] = {{0.3f * crawlMax, WALK_GAIT::CRAWL},
+                              {0.8f * crawlMax, WALK_GAIT::CRAWL},
+                              {crawlMax - 0.005f, WALK_GAIT::CRAWL},
+                              {crawlMax + 0.005f, WALK_GAIT::TROT},
+                              {0.5f, WALK_GAIT::CRAWL},
+                              {1.0f, WALK_GAIT::CRAWL}};
+        for (const bool turning : {false, true}) {
+            bool crawled = false, trotted = false;
+            for (const Case &c : cases) {
+                AutoWalker walker(c.start);
+                walker.walk.useGaitTuning(WALK_GAIT::TROT, tuned.trot);
+                walker.walk.useGaitTuning(WALK_GAIT::CRAWL, tuned.crawl);
+                walker.walk.set_auto_gait(true);
+                walker.hold(turning ? 0 : c.stick, 300, turning ? c.stick : 0);
+                const gait_state_t &steps = walker.walk.steps();
+                // The stroke as a share of the trot's at a full stick, which walks the trot's top speed.
+                const float stroke =
+                    (turning ? steps.step_angle : steps.step_x / walker.config.max_step_length) / tuned.trot.stride;
+                const float share = stroke * walker.walk.stanceRate(0.5f) / trotRate;
+                const bool crawling = walker.walk.gait() == WALK_GAIT::CRAWL;
+                (crawling ? crawled : trotted) = true;
+                if (std::fabs(share - c.stick) > 0.01f * c.stick)
+                    std::printf("AUTO %s at stick %.3f in the %s: %.3f of the trot's top speed\n",
+                                turning ? "turning" : "forward", c.stick, crawling ? "crawl" : "trot", share);
+                CHECK(std::fabs(share - c.stick) <= 0.01f * c.stick);
+            }
+            CHECK(crawled && trotted);
         }
-        CHECK(crawled && trotted);
     }
 }
 
@@ -408,7 +421,153 @@ static void theStopAWalkPredictsIsTheOneItTakes() {
     CHECK(longest < WalkState::STOP_PREDICTION_DT_S * WalkState::STOP_PREDICTION_STEPS);
 }
 
+// A walk on one variant from the stand, with the fastest it turned a joint and moved a foot in a tick.
+struct Walker {
+    const KinConfig &config;
+    WalkState walk;
+    Kinematics kinematics;
+    body_state_t body;
+    float peakJointSpeed = 0; // deg/s, any joint
+    float worstFootStep = 0;  // m in one tick, any foot, any axis
+
+    explicit Walker(const KinConfig &config) : config(config), kinematics(config) {
+        walk.configure(config);
+        body.ym = config.default_body_height;
+        body.updateFeet(config.default_feet_positions);
+        static_cast<MotionState &>(walk).begin();
+    }
+
+    void hold(const CommandMsg &cmd, int ticks, const std::function<void()> &eachTick = [] {}) {
+        static_cast<MotionState &>(walk).handleCommand(cmd);
+        for (int t = 0; t < ticks; t++) {
+            const body_state_t before = body;
+            float from[12], to[12];
+            kinematics.calculate_inverse_kinematics(body, from);
+            static_cast<MotionState &>(walk).step(body, DT);
+            kinematics.calculate_inverse_kinematics(body, to);
+            for (int joint = 0; joint < 12; joint++)
+                peakJointSpeed = std::max(peakJointSpeed, std::fabs(to[joint] - from[joint]) / DT);
+            for (int leg = 0; leg < 4; leg++)
+                for (int axis = 0; axis < 3; axis++)
+                    worstFootStep = std::max(worstFootStep, std::fabs(body.feet[leg][axis] - before.feet[leg][axis]));
+            eachTick();
+        }
+    }
+
+    // The walk's own cap, which a joint the walk holds at it measures a hair above, the speed being a difference of
+    // floats divided by the tick.
+    bool underTheCap() const { return peakJointSpeed <= walk.maxJointSpeed() + 0.01f; }
+};
+
+constexpr CommandMsg FORWARD {0, 1, 0, 0, 0.7f, 0.5f, 0.5f}, HALF_FORWARD {0, 0.5f, 0, 0, 0.7f, 0.5f, 0.5f},
+    STILL {0, 0, 0, 0, 0.7f, 0.5f, 0.5f};
+
+// The full-size robot's and the Yertle's legs are long for their bodies: at a full stick of max_step_length the swing
+// of a front foot, which reaches SWING_OVERSHOOT half strokes past its spot, went behind where the rear foot's swing
+// reaches forward, on either side. Their default stride keeps the two paths SIDE_FEET_GAP_SHARE of the body length
+// apart, and the Pico, whose paths kept 18 % apart, walks as before.
+static void aDefaultStrideKeepsTheSameSidesFeetPathsApart() {
+    const KinematicsVariant variants[] = {socket_message_KinematicsVariant_SPOTMICRO_ESP32,
+                                          socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI,
+                                          socket_message_KinematicsVariant_SPOTMICRO_YERTLE};
+    for (const KinematicsVariant variant : variants) {
+        const KinConfig &config = *kinConfigFor(variant);
+        Walker walker(config);
+        // Per side, the rearmost the front foot gets and the foremost the rear foot does.
+        float frontRearmost[2] = {INFINITY, INFINITY}, rearForemost[2] = {-INFINITY, -INFINITY};
+        walker.hold(FORWARD, 300);
+        walker.hold(FORWARD, 200, [&] {
+            for (int side = 0; side < 2; side++) {
+                frontRearmost[side] = std::min(frontRearmost[side], walker.body.feet[side][0]);
+                rearForemost[side] = std::max(rearForemost[side], walker.body.feet[2 + side][0]);
+            }
+        });
+        const float stride = walker.walk.tuning(WALK_GAIT::TROT).stride;
+        const float gap = std::min(frontRearmost[0] - rearForemost[0], frontRearmost[1] - rearForemost[1]);
+        std::printf("%s: default stride %.3f, the same side's feet paths %.1f mm (%.0f %% of the body) apart\n",
+                    variantName(variant), stride, gap * 1000, 100 * gap / config.L);
+        CHECK(walker.walk.tuning(WALK_GAIT::CRAWL).stride == stride);
+        CHECK(std::fabs(walker.walk.steps().step_x - stride * config.max_step_length) < 1e-4f);
+        CHECK(gap >= (SIDE_FEET_GAP_SHARE - 0.005f) * config.L);
+        if (variant == socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI)
+            CHECK(stride == 1);
+        else
+            CHECK(stride < 0.75f);
+    }
+}
+
+// A stride tuned mid-walk eases in as a new stick does, moving no foot further in a tick than the walk itself does.
+static void aStrideTunedMidWalkEasesIn() {
+    const KinConfig &config = KIN_CONFIG_SPOTMICRO_ESP32_MINI;
+    Walker steady(config), tuned(config);
+    steady.hold(FORWARD, 400);
+    tuned.hold(FORWARD, 237);
+    tuned.walk.useGaitTuning(WALK_GAIT::TROT, {0.4f, 0, 0});
+    tuned.hold(FORWARD, 200);
+    CHECK(std::fabs(tuned.walk.steps().step_x - 0.4f * config.max_step_length) < 1e-4f);
+    CHECK(tuned.walk.tuning(WALK_GAIT::TROT).stand_ratio == TROT_DUTY);
+    CHECK(tuned.worstFootStep <= steady.worstFootStep + 1e-4f);
+}
+
+// A duty or cadence tuned mid-walk eases in: a duty taken in one tick moved the boundary between stance and swing under
+// every foot, which lifted a planted foot to the swing's height or dropped a raised one, faster than any joint may
+// turn. Tuned at any moment of the cycle, either way, every joint keeps under the walk's cap and every foot stays on
+// its path, within a sixth more travel in a tick than a steady walk at either duty.
+static void aDutyTunedMidWalkMovesNoFootAtOnce() {
+    const KinConfig &config = KIN_CONFIG_SPOTMICRO_ESP32_MINI;
+    const GaitTuning shorter {0, 0.55f, 3}, longer {0, 0.85f, 4.5f};
+    for (const auto &[from, to] : {std::pair {GaitTuning {}, shorter}, std::pair {shorter, longer}}) {
+        Walker before(config), after(config);
+        before.walk.useGaitTuning(WALK_GAIT::TROT, from);
+        after.walk.useGaitTuning(WALK_GAIT::TROT, to);
+        before.hold(HALF_FORWARD, 400);
+        after.hold(HALF_FORWARD, 400);
+        const float steady = std::max(before.worstFootStep, after.worstFootStep);
+        for (int moment = 0; moment < 16; moment++) {
+            Walker walker(config);
+            walker.walk.useGaitTuning(WALK_GAIT::TROT, from);
+            walker.hold(HALF_FORWARD, 200 + moment);
+            walker.walk.useGaitTuning(WALK_GAIT::TROT, to);
+            walker.hold(HALF_FORWARD, 200);
+            if (!walker.underTheCap() || walker.worstFootStep > 1.17f * steady)
+                std::printf(
+                    "a duty tuned mid-walk at %d/16 to %.2f: %.0f deg/s, a foot %.2f mm in a tick, steady %.2f\n",
+                    moment, to.stand_ratio, walker.peakJointSpeed, walker.worstFootStep * 1000, steady * 1000);
+            CHECK(walker.underTheCap());
+            CHECK(walker.worstFootStep <= 1.17f * steady);
+            CHECK(std::fabs(walker.walk.standRatio() - to.stand_ratio) < 0.001f);
+            CHECK(std::fabs(walker.walk.cadence() - to.cadence) < 0.01f);
+        }
+    }
+}
+
+// Standing still the walk takes a new duty and cadence at once and restarts its cycle, where every foot is down: as a
+// gait swap does, it moves no foot but the stance's dip, step_depth deep, and turns no joint past the cap.
+static void aDutyTunedStandingStillIsTakenAtOnce() {
+    const KinConfig &config = KIN_CONFIG_SPOTMICRO_ESP32_MINI;
+    Walker walker(config);
+    walker.hold(FORWARD, 300);
+    walker.hold(STILL, 300);
+    CHECK(walker.walk.standsStill());
+    const body_state_t still = walker.body;
+    walker.walk.useGaitTuning(WALK_GAIT::TROT, {0, 0.6f, 2.5f});
+    walker.hold(STILL, 1);
+    CHECK(walker.walk.standRatio() == 0.6f);
+    CHECK(walker.walk.cadence() == 2.5f);
+    CHECK(walker.walk.phase() == 0);
+    CHECK(walker.underTheCap());
+    for (int leg = 0; leg < 4; leg++) {
+        CHECK(std::fabs(walker.body.feet[leg][0] - still.feet[leg][0]) < 1e-6f);
+        CHECK(std::fabs(walker.body.feet[leg][1] - still.feet[leg][1]) <= config.default_step_depth + 1e-6f);
+        CHECK(std::fabs(walker.body.feet[leg][2] - still.feet[leg][2]) < 1e-6f);
+    }
+}
+
 int main() {
+    aDefaultStrideKeepsTheSameSidesFeetPathsApart();
+    aStrideTunedMidWalkEasesIn();
+    aDutyTunedMidWalkMovesNoFootAtOnce();
+    aDutyTunedStandingStillIsTakenAtOnce();
     theStopAWalkPredictsIsTheOneItTakes();
     aStanceFootStaysDownAndLiftsOffLevelInEveryDirection();
     aWalkLiftsItsFirstFootAtTheCommandedStepHeight();

@@ -185,10 +185,12 @@ FIRMWARE_FEET = np.array(
 # the trot lifts the diagonal pair {fr, rl} first, the crawl the legs fr, rl, fl, rr in turn.
 TROT_OFFSET = np.array([0.5, 0.0, 0.0, 0.5])
 CRAWL_OFFSET = np.array([0.75, 0.25, 0.0, 0.5])
-TROT_STAND_FRAC = 0.75
-CRAWL_STAND_FRAC = 0.85
-TROT_SPEED_FACTOR = 2.0
-CRAWL_SPEED_FACTOR = 0.5
+# walk_state.h's schedules on the MINI by default, and the trot the residual policy (WALK_NN) was trained on, at the
+# cadence the firmware's trot had then: esp32/include/spot_pico/residual_gait.h ports it, and the policy reproduces its
+# training only on it.
+TROT_SCHEDULE = speed_model.default_tuning(VARIANT, Gait.TROT)
+CRAWL_SCHEDULE = speed_model.default_tuning(VARIANT, Gait.CRAWL)
+WALK_NN_TROT = speed_model.GaitTuning(stride=1.0, stand_ratio=0.75, cadence=2.0)
 
 COMBINATORIAL_VALUES = np.array([1, 11, 55, 165, 330, 462, 462, 330, 165, 55, 11, 1], dtype=float)
 BEZIER_STEPS = np.array([-1.0, -1.4, -1.5, -1.5, -1.5, 0.0, 0.0, 0.0, 1.5, 1.5, 1.4, 1.0])
@@ -257,25 +259,31 @@ class GaitState:
     step_angle: float = 0.0    # turn: each foot strokes step_angle times its FIRMWARE_FEET radius
     step_velocity: float = speed_model.SPEED  # cadence scalar (0..1)
     step_depth: float = STEP_DEPTH
-    stand_frac: float = TROT_STAND_FRAC
     offset: np.ndarray = field(default_factory=lambda: TROT_OFFSET.copy())
-    speed_factor: float = TROT_SPEED_FACTOR
     mode: int = TROT
+    # The gait's tuned schedule (speed_model.GaitTuning), and the duty and cadence the legs walk, which ease to it.
+    schedule: speed_model.GaitTuning = TROT_SCHEDULE
+    stand_frac: float = TROT_SCHEDULE.stand_ratio
+    speed_factor: float = TROT_SCHEDULE.cadence
+    schedule_smoothing: np.ndarray = field(default_factory=lambda: np.zeros(2))
     # (step_x, step_z, step_angle) as commanded, which the smoothing follows, and its velocities
     target: np.ndarray = field(default_factory=lambda: np.zeros(3))
     smoothing: np.ndarray = field(default_factory=lambda: np.zeros(3))
 
 
-def set_mode(gait: GaitState, mode: int) -> None:
+def set_mode(gait: GaitState, mode: int, tuning: speed_model.GaitTuning | None = None) -> None:
+    """A gait's schedule, its tuning's fields of 0 (or no tuning) the MINI's defaults, taken at once."""
     gait.mode = mode
-    if mode == CRAWL:
-        gait.offset = CRAWL_OFFSET.copy()
-        gait.stand_frac = CRAWL_STAND_FRAC
-        gait.speed_factor = CRAWL_SPEED_FACTOR
-    else:
-        gait.offset = TROT_OFFSET.copy()
-        gait.stand_frac = TROT_STAND_FRAC
-        gait.speed_factor = TROT_SPEED_FACTOR
+    gait.offset = (CRAWL_OFFSET if mode == CRAWL else TROT_OFFSET).copy()
+    tune(gait, tuning)
+    gait.stand_frac, gait.speed_factor = gait.schedule.stand_ratio, gait.schedule.cadence
+    gait.schedule_smoothing = np.zeros(2)
+
+
+def tune(gait: GaitState, tuning: speed_model.GaitTuning | None) -> None:
+    """WalkState::useGaitTuning for the gait in force: the stride from the next command (gait_action), the duty and
+    cadence eased in while the legs walk and taken at once while they stand still (GaitController)."""
+    gait.schedule = speed_model.tuned(VARIANT, Gait.CRAWL if gait.mode == CRAWL else Gait.TROT, tuning)
 
 
 def _stance_curve(length, angle, depth, phase, point):
@@ -339,13 +347,19 @@ def _reach_bound(gait) -> tuple[float, float]:
     return scale, step_height
 
 
+def _damp(value: np.ndarray, target: np.ndarray, velocity: np.ndarray, dt: float) -> tuple[np.ndarray, np.ndarray]:
+    """One step of dt along a critical damper towards the target (utils/critical_damper.h): the value and velocity."""
+    offset = value - target
+    drive = velocity + SMOOTHING_OMEGA * offset
+    decay = math.exp(-SMOOTHING_OMEGA * dt)
+    return target + (offset + drive * dt) * decay, (velocity - SMOOTHING_OMEGA * drive * dt) * decay
+
+
 def _ease(gait, dt):
     """The stroke one step of dt along its critical damper towards its target (state.h follow)."""
-    offset = np.array([gait.step_x, gait.step_z, gait.step_angle]) - gait.target
-    drive = gait.smoothing + SMOOTHING_OMEGA * offset
-    decay = math.exp(-SMOOTHING_OMEGA * dt)
-    gait.smoothing = (gait.smoothing - SMOOTHING_OMEGA * drive * dt) * decay
-    gait.step_x, gait.step_z, gait.step_angle = (gait.target + (offset + drive * dt) * decay).tolist()
+    steps, gait.smoothing = _damp(np.array([gait.step_x, gait.step_z, gait.step_angle]), gait.target,
+                                  gait.smoothing, dt)
+    gait.step_x, gait.step_z, gait.step_angle = steps.tolist()
 
 
 def _stroke(gait, radius):
@@ -424,16 +438,20 @@ class GaitController:
         return np.fmod(phase + gait.offset, 1.0) <= gait.stand_frac
 
     def step(self, gait: GaitState, dt: float) -> None:
-        """WalkState::step up to the feet: the stroke follows the command, then the phase advances, both by dt or by
-        the most 64ths of it the joints can follow at max_joint_speed; a jump not even a 64th keeps under the cap
-        is walked at full time. The joints are the firmware's, of the MINI's legs (firmware_joint_angles), whose speed
-        the Pico's servos follow; this port's body pose is applied only by the caller's IK."""
-        start = self.phase, gait.step_x, gait.step_z, gait.step_angle, gait.smoothing.copy()
+        """WalkState::step up to the feet: the stroke and the schedule follow the command and the tuning, then the
+        phase advances, all by dt or by the most 64ths of it the joints can follow at max_joint_speed; a jump not even
+        a 64th keeps under the cap is walked at full time. The joints are the firmware's, of the MINI's legs
+        (firmware_joint_angles), whose speed the Pico's servos follow; this port's body pose is applied only by the
+        caller's IK."""
+        start = (self.phase, gait.step_x, gait.step_z, gait.step_angle, gait.smoothing.copy(), gait.stand_frac,
+                 gait.speed_factor, gait.schedule_smoothing.copy())
         before = self._joint_angles(gait)
 
         def followable(parts: int) -> bool:
-            self.phase, gait.step_x, gait.step_z, gait.step_angle, smoothing = start
+            (self.phase, gait.step_x, gait.step_z, gait.step_angle, smoothing, gait.stand_frac, gait.speed_factor,
+             schedule_smoothing) = start
             gait.smoothing = smoothing.copy()
+            gait.schedule_smoothing = schedule_smoothing.copy()
             self._advance(gait, dt * parts / SLOWDOWN_PARTS)
             return float(np.abs(self._joint_angles(gait) - before).max()) <= self.max_joint_speed * dt
 
@@ -450,11 +468,27 @@ class GaitController:
 
     def _advance(self, gait: GaitState, dt: float) -> None:
         _ease(gait, dt)
+        self._follow_schedule(gait, dt)
         # walk_state.h: a stopped walk holds its phase once every foot is down; a foot in the air lands first.
         if not _moving(gait) and not any(self._swinging(gait, i) for i in range(4)):
             return
         velocity = max(gait.step_velocity, 0.5)
         self.phase = math.fmod(self.phase + dt * velocity * gait.speed_factor, 1.0)
+
+    def _follow_schedule(self, gait: GaitState, dt: float) -> None:
+        """WalkState::followSchedule: a new duty or cadence eases while the legs walk, and is taken at once, the cycle
+        restarted, while they stand still."""
+        target = np.array([gait.schedule.stand_ratio, gait.schedule.cadence])
+        if gait.stand_frac == target[0] and gait.speed_factor == target[1]:
+            return
+        if self.stands_still(gait):
+            gait.stand_frac, gait.speed_factor = target.tolist()
+            gait.schedule_smoothing = np.zeros(2)
+            self.phase = 0.0
+            return
+        eased, gait.schedule_smoothing = _damp(np.array([gait.stand_frac, gait.speed_factor]), target,
+                                               gait.schedule_smoothing, dt)
+        gait.stand_frac, gait.speed_factor = eased.tolist()
 
     def _swinging(self, gait: GaitState, leg: int) -> bool:
         return math.fmod(self.phase + gait.offset[leg], 1.0) > gait.stand_frac
@@ -517,8 +551,9 @@ class Kinematics:
 # ---------------------------------------------------------------------------
 def gait_action(sticks: speed_model.Sticks, gait: GaitState) -> None:
     """WalkState::handleCommand at the client's speed and step height: the sticks -> the stroke the gait smooths
-    towards (in place)."""
-    gait.target = np.array([sticks.ly * MAX_STEP_LENGTH, -sticks.lx * MAX_STEP_LENGTH, sticks.rx])
+    towards (in place), its stride's share of a full stick's."""
+    gait.target = gait.schedule.stride * np.array([sticks.ly * MAX_STEP_LENGTH, -sticks.lx * MAX_STEP_LENGTH,
+                                                   sticks.rx])
     gait.step_velocity = speed_model.SPEED
     gait.step_height = STEP_HEIGHT
     gait.step_depth = STEP_DEPTH
@@ -529,7 +564,7 @@ def analytic_gait_action(cmd, gait: GaitState) -> None:
     command it at the gait's nominal stroke and cadence. The slowdown and the reach bound then walk the stroke slower,
     as on the robot; speed_model.sticks_for searches for the sticks that make up for them, which the firmware's WALK_NN
     could not repeat every tick (esp32/include/spot_pico/residual_gait.h ports this)."""
-    linear, angular = speed_model.per_stick(VARIANT, Gait.CRAWL if gait.mode == CRAWL else Gait.TROT)
+    linear, angular = speed_model.per_stick(VARIANT, Gait.CRAWL if gait.mode == CRAWL else Gait.TROT, gait.schedule)
     clamp = lambda value: max(-1.0, min(1.0, value))
     gait_action(speed_model.Sticks(clamp(-float(cmd[1]) / linear), clamp(float(cmd[0]) / linear),
                                    clamp(float(cmd[2]) / angular)), gait)
