@@ -7,6 +7,7 @@ import {
     type Overlay,
     type ParamSpec
 } from '$lib/platform_shared/animation'
+import { Animation as AnimationJson } from '$lib/platform_shared/json/animation'
 import { kinConfig, type KinConfig, type Variant } from '$lib/simulation/firmware/kin-config'
 import { LEGS, SCHEMA_VERSION, froundAnimation, validate } from './model'
 import {
@@ -130,7 +131,7 @@ const shortestFloat32 = (v: number): number => {
 /** A clip as JSON in the style of animations/*.json: proto JSON names, two-space indent, trailing newline. */
 export const clipJson = (a: Animation): string =>
     JSON.stringify(
-        Animation.toJSON(froundAnimation(a)),
+        AnimationJson.toJSON(froundAnimation(a)),
         (_, value) =>
             typeof value === 'number' && Number.isFinite(value) ? shortestFloat32(value) : value,
         2

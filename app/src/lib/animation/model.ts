@@ -2,12 +2,13 @@
 // order, with the same messages, pinned by animations/fixtures/validation.json. The generated Animation type is the
 // clip; this file adds what the codec does not check.
 import {
-    Animation,
     Ease,
     ParamId,
+    type Animation,
     type Keyframe,
     type LegTarget
 } from '$lib/platform_shared/animation'
+import { Animation as AnimationJson } from '$lib/platform_shared/json/animation'
 
 export const LEGS = 4
 export const KEYFRAME_MAX = 32
@@ -154,7 +155,7 @@ export const parseAnimationJson = (text: string): { animation: Animation } | { e
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
         return { error: 'not a clip: the file must hold one JSON object' }
-    const animation = froundAnimation(Animation.fromJSON(parsed))
+    const animation = froundAnimation(AnimationJson.fromJSON(parsed))
     const error = validate(animation)
     return error ? { error } : { animation }
 }

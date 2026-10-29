@@ -1,7 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { get } from 'svelte/store'
 import { WebSocketServer } from 'ws'
-import { decodeMessage, MESSAGE_KEY_TO_TAG, socket } from '../../src/lib/stores/socket'
+import { BinaryReader } from '@bufbuild/protobuf/wire'
+import {
+    decodeMessage,
+    MESSAGE_KEY_TO_TAG,
+    MESSAGE_TYPE_TO_KEY,
+    socket
+} from '../../src/lib/stores/socket'
 import { telemetry } from '../../src/lib/stores/telemetry'
 import {
     IMUData,
@@ -270,6 +276,15 @@ describe('Message Protobuf Encoding/Decoding', () => {
         expect(decoded.altitude).toBe(11)
         expect(decoded.bmpTemp).toBe(22)
         expect(decoded.pressure).toBe(23)
+    })
+
+    it('knows every Message member by the tag it carries on the wire', () => {
+        expect([...MESSAGE_KEY_TO_TAG.keys()].sort()).toEqual(Object.keys(Message.create()).sort())
+        expect(MESSAGE_TYPE_TO_KEY.size).toBe(MESSAGE_KEY_TO_TAG.size)
+        for (const [type, key] of MESSAGE_TYPE_TO_KEY) {
+            const frame = Message.encode(Message.create({ [key]: type.create() })).finish()
+            expect(new BinaryReader(frame).uint32() >>> 3, key).toBe(MESSAGE_KEY_TO_TAG.get(key))
+        }
     })
 
     it('should encode and decode two empty types correctly', () => {

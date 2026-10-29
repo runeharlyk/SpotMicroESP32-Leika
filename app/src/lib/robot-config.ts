@@ -2,6 +2,10 @@ import { robotRequest } from '$lib/robot-request'
 import { chooseVariant } from '$lib/services/robot-variant'
 import { knownVariant, type Variant } from '$lib/kinematics-variants'
 import { PeripheralSettings, ServoSettings } from '$lib/platform_shared/api'
+import {
+    PeripheralSettings as PeripheralSettingsJson,
+    ServoSettings as ServoSettingsJson
+} from '$lib/platform_shared/json/api'
 import type { FeaturesDataResponse } from '$lib/platform_shared/message'
 import { settingsOnce } from '$lib/robot/settings.svelte'
 
@@ -61,8 +65,8 @@ export function serializeConfig(config: RobotConfig): string {
     return JSON.stringify(
         {
             ...config,
-            servo: ServoSettings.toJSON(config.servo),
-            peripherals: PeripheralSettings.toJSON(config.peripherals)
+            servo: ServoSettingsJson.toJSON(config.servo),
+            peripherals: PeripheralSettingsJson.toJSON(config.peripherals)
         },
         null,
         2
@@ -94,8 +98,8 @@ export function parseConfig(text: string): RobotConfig {
             firmwareVersion: asText(robot.firmwareVersion),
             buildTarget: asText(robot.buildTarget)
         },
-        servo: ServoSettings.fromJSON(file.servo),
-        peripherals: PeripheralSettings.fromJSON(file.peripherals)
+        servo: ServoSettingsJson.fromJSON(file.servo),
+        peripherals: PeripheralSettingsJson.fromJSON(file.peripherals)
     }
 }
 

@@ -3,12 +3,10 @@ import {
     Message,
     CorrelationRequest,
     CorrelationResponse,
-    protoMetadata,
     type MessageFns
 } from '$lib/platform_shared/message'
 import * as Messages from '$lib/platform_shared/message'
-import { protoMetadata as filesystemProtoMetadata } from '$lib/platform_shared/filesystem'
-import { protoMetadata as apiProtoMetadata } from '$lib/platform_shared/api'
+import { MESSAGE_FIELDS } from '$lib/platform_shared/message-fields'
 import { telemetry } from './telemetry'
 import type { ITransport, TransportHandlers } from '$lib/transport/transport.interface'
 import { createWebSocketTransport } from '$lib/transport/websocket-adapter'
@@ -33,30 +31,11 @@ type PendingRequest = {
     timeoutId: ReturnType<typeof setTimeout>
 }
 
-// Every proto file contributing types to the Message envelope; a missing one silently
-// drops those types from the maps below.
-const combinedReferences: Record<string, MessageFns<unknown>> = {
-    ...protoMetadata.references,
-    ...filesystemProtoMetadata.references,
-    ...apiProtoMetadata.references
-}
-
-const MessageType = protoMetadata.fileDescriptor.messageType?.find(
-    (msg: { name: string }) => msg.name === 'Message'
-)
-
-if (MessageType?.field) {
-    for (const field of MessageType.field) {
-        if (field.typeName) {
-            const messageFns = combinedReferences[field.typeName]
-            if (messageFns && field.jsonName && field.number) {
-                MESSAGE_TYPE_TO_KEY.set(messageFns, field.jsonName)
-                MESSAGE_TYPE_TO_TAG.set(messageFns, field.number)
-                MESSAGE_KEY_TO_TAG.set(field.jsonName, field.number)
-                MESSAGE_TAG_TO_KEY.set(field.number, field.jsonName)
-            }
-        }
-    }
+for (const [key, tag, type] of MESSAGE_FIELDS) {
+    MESSAGE_TYPE_TO_KEY.set(type, key)
+    MESSAGE_TYPE_TO_TAG.set(type, tag)
+    MESSAGE_KEY_TO_TAG.set(key, tag)
+    MESSAGE_TAG_TO_KEY.set(tag, key)
 }
 
 function getNameFromMessageType<T>(event_type: MessageFns<T>): string {

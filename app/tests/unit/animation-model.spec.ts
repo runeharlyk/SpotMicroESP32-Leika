@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { froundAnimation, parseAnimationJson, validate } from '../../src/lib/animation/model'
-import { Animation } from '../../src/lib/platform_shared/animation'
+import { Animation } from '../../src/lib/platform_shared/json/animation'
 
 const ANIMATIONS = path.join(__dirname, '..', '..', '..', 'animations')
 const { cases } = JSON.parse(
