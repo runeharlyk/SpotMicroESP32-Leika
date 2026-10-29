@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Adds gait settings stored on the robot: each gait's stride, stand ratio and cadence, served as a settings topic, written with a reason when refused, read and written by the Python client, and walked live, easing a change mid-walk; the app's simulation takes them too
 - Adds setup over USB: the hosted app talks to the robot over the cable with the same requests as over WiFi, beside a live log console, and the web flasher hands over to it after an install
 - Adds firmware updates over the air from the app, from a chosen file or from the latest release
 - Adds a rollback to the previous firmware when a new one does not come up
@@ -41,6 +42,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- Trots twice as fast at every speed slider: half the slider now steps twice a second, which a full one did, as slower the simulated Yertle tipped about its standing diagonal; the joint speed cap and the reach bound still hold every tick
+- Steps the full-size robot and the Yertle at most the Pico's 96 mm by default, about half their full step, at which the simulated Yertle fell and the full-size robot rocked; the Pico walks as before
 - Answers a request the firmware does not know with 501 instead of 400, and the app says the robot's firmware does not handle it (older, or built without it), also for older firmware's 400
 - Reads the flash in quad I/O on the `esp32-s3-n8r2` build, as on the Spot Pico, where it cut the control loop's compute time by a third on average and by half at the 99th percentile
 - Requires one flash over the cable per robot for the first firmware that updates over the air, since it brings a new bootloader with rollback

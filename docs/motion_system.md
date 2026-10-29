@@ -35,8 +35,9 @@ For walking, it looks like this:
 | Speed slider     | Step velocity               | 0 to 1  |
 | S1 slider        | Step height                 | 0 to 1  |
 
-The step length is scaled by 80% of the maximum leg reach, the step height by 50% of it, the body pitch by 15 degrees, and the body height spans 45% to 90% of it.
-The limits per variant are in [Kinematics](kinematics.md#motion-limits).
+The step length is scaled by the gait's stride share of 80% of the maximum leg reach, the step height by 50% of it, the body pitch by 15 degrees, and the body height spans 45% to 90% of it.
+The turn is scaled by the stride too.
+The limits per variant are in [Kinematics](kinematics.md#motion-limits), and the stride, stand ratio and cadence in the [gait settings](#gait-settings).
 
 For standing, the sticks and the height slider pose the body:
 
@@ -93,7 +94,8 @@ The gait has a phase time $t\in[0,1)$ that advances every tick by the measured t
 
 $$t \leftarrow (t + \Delta t \cdot v \cdot k) \bmod 1$$
 
-where $v=\max(\text{speed}, 0.5)$ and $k$ is a rate factor of the gait.
+where $v=\max(\text{speed}, 0.5)$ and $k$ is the gait's cadence, its cycles per second at a full speed slider.
+Any speed slider at or below 0.5 so steps at half the cadence.
 While the step length, sideways step and turn all are zero, the phase is held at 0 and the feet stay at their default positions.
 
 ### Joint speed limit
@@ -104,7 +106,7 @@ The limit follows the servo supply in the servo settings from the next tick, wit
 Where a tick would turn a joint faster, the walk runs its clock (the phase above and its command smoothing) only for the largest number of 64ths of the tick that keep every joint under the limit, found by bisection through the kinematics of the variant.
 A long or high step so keeps its shape and duty and takes longer, mostly in its swing, while a step the servos can follow is walked as commanded.
 A jump that even a 64th of the tick does not keep under the limit, such as a foot lifted to its hip, is walked at full time, since creeping up to it would freeze the walk.
-At the app's settings (height 0.7, step height 0.5) a full forward trot at speed 0.5 slows from 1 to about 0.86 cycles per second, and at speed 1 from 2 to about 1.15.
+At the app's settings (height 0.7, step height 0.5) a full forward trot at speed 0.5 slows from 2 to about 1.5 cycles per second on the full-size robot and the Yertle and 1.14 on the Pico, and at speed 1 from 4 to about 1.9 and 2.0, and 1.3 on the Pico (`gait_speed_test.cpp report`).
 
 ### Reach limit
 
@@ -130,9 +132,36 @@ The progress through stance is $t_i/d$, and through swing $(t_i-d)/(1-d)$.
 | ---------------------------- | -------------- | ------------------ |
 | Duty factor $d$              | 0.75           | 0.85               |
 | Offsets $o_0, o_1, o_2, o_3$ | 0, 0.5, 0.5, 0 | 0.25, 0.75, 0.5, 0 |
-| Rate factor $k$              | 2              | 0.5                |
-| Cycle time at speed 0.5      | 1 s            | 4 s                |
-| Cycle time at speed 1        | 0.5 s          | 2 s                |
+| Cadence $k$                  | 4              | 0.5                |
+| Cycle time at speed 0.5      | 0.5 s          | 4 s                |
+| Cycle time at speed 1        | 0.25 s         | 2 s                |
+
+These are the defaults; the [gait settings](#gait-settings) tune the duty factor and the cadence of each gait.
+The trot's cadence was 2 until the trot at half the speed slider and below, at once a second, tipped the simulated Yertle about the diagonal pair it stood on for a quarter second; a full slider was the only stable one.
+
+### Gait settings
+
+Each gait's stride, stand ratio and cadence are stored on the robot (`/config/gaitSettings.pb`, `settings/gait_settings.h`) and walked from the next control tick, without a restart.
+
+| Setting     | Meaning                                                              | Trot        | Crawl       | Default                                   |
+| ----------- | -------------------------------------------------------------------- | ----------- | ----------- | ----------------------------------------- |
+| Stride      | The share of the step length a full stick strokes                    | 0.2 to 1    | 0.2 to 1    | The Pico's 96 mm step, at most all of it  |
+| Stand ratio | The duty factor $d$                                                  | 0.5 to 0.9  | 0.8 to 0.95 | 0.75 and 0.85                             |
+| Cadence     | Cycles per second at a full speed slider, $k$                        | 0.25 to 6   | 0.25 to 6   | 4 and 0.5                                 |
+
+A full stick strokes at most 96 mm by default, the Pico's whole step: 0.55 of the full-size robot's 176 mm and 0.46 of the Yertle's 208 mm.
+In the app's simulation, with its feet, legs and servos as the firmware's, the Yertle trotting a 0.5 stick of its full step (104 mm) walked, and from 0.6 (125 mm) fell in 5 or 6 of 6 cadences, tipping about its planted diagonal while the other pair swung; the full-size robot rocked 6.7 to 9.2 degrees in roll and pitch at its full step and kept under 0.8 degrees at half of it.
+At the defaults both walked every stick from 0.5 to 1 at speeds 0.3, 0.6 and 1 and heights 0.5 and 0.7, tilting at most 5.8 degrees.
+
+A field of 0 is the variant's default, and the robot stores 0 for a field written as its default, so a robot whose variant changes walks the new variant's defaults where it was never tuned; it reports every field as the gait walks it.
+A write that holds a value out of its gait's range is refused whole with the reason, a gait it leaves out keeps what is stored, and a stored change is pushed on the `stored_gait_settings` topic ([WebSocket](websocket.md#subscriptions)).
+The stand ratio keeps the trot's diagonal pairs from swinging together and leaves the crawl every foot down between two swings, where its body shifts.
+
+A new stride eases in through the step's command smoothing, as a new stick does.
+A new stand ratio or cadence of the gait in force eases over a third of a second while the walk steps: taken in one tick, a new stand ratio moved the boundary between stance and swing under every foot and lifted a planted foot to the swing's height or dropped a raised one, faster than any joint may turn.
+Moved gradually, a foot the boundary passes is at the end of one path where the other begins.
+While the walk stands still it takes them at once and restarts its cycle, where every foot is down at any stand ratio the settings allow.
+The joint speed and reach limits apply to every tick whatever the settings.
 
 ### Stance and swing controller
 
@@ -178,10 +207,11 @@ This gait is derived from [mike4192 spotMicro](https://github.com/mike4192/spotM
 ## AUTO gait
 
 AUTO asks the body for the stick's share of the trot's top speed, whichever gait walks it, and picks the crawl for a short stick and the trot for a long one, by the larger of the stroke and the turn as a share of a full stick (`selectAutoGait` in `walk_state.h`).
-At the same stroke the crawl walks the body about 4.5 times slower than the trot, as its clock runs at a quarter of the trot's and its feet stand 0.85 of the cycle against 0.75, so under AUTO the crawl walks 4.5 times the stroke the stick asks.
-Its full stroke is so 0.22 of the trot's top speed, where AUTO swaps to the trot; when both gaits walked the stick's own stroke, the swap changed the commanded speed 4.5 times.
-The crawl holds up to 0.22 and the trot down to 0.16, so a stick held near the boundary does not swap the schedules back and forth.
-The [reach limit](#reach-limit) still shortens what the legs cannot reach: on the Pico at height 0.5 the crawl walks about 0.82 of its full forward stroke, so the walked speed there still rises about 1.2 times at the swap, while on the full-size robot and the Yertle it does not change.
+At the same stroke the crawl walks the body about 9.1 times slower than the trot at the default settings, as its clock runs at an eighth of the trot's and its feet stand 0.85 of the cycle against 0.75, so under AUTO the crawl walks 9.1 times the trot's stroke share the stick asks.
+The ratio follows the gait settings: the trot's stride times its cadence over its stand ratio, over the crawl's cadence over its stand ratio.
+The crawl's full stroke is so 0.11 of the trot's top speed at the defaults, where AUTO swaps to the trot; when both gaits walked the stick's own stroke, the swap changed the commanded speed as many times.
+The crawl holds up to 0.11 and the trot down to three quarters of it, 0.083, so a stick held near the boundary does not swap the schedules back and forth.
+The [reach limit](#reach-limit) still shortens what the legs cannot reach, so the walked speed can still change at the swap where it shortens the crawl's stroke.
 A swap reassigns every leg's phase, which mid-stride would lift a loaded foot or drop a swinging one, so the walk swaps only at a standstill with all four feet down, and restarts at phase 0, where every foot is down in both schedules.
 A stick that leaves the band of the gait in force mid-walk therefore brings the walk to a stop first, as releasing the stick would, and it walks on in the other gait.
 A start from a standstill waits 0.25 s for the stick to settle, since a stick pushed from the centre to the rim passes through the crawl's band on its way.
