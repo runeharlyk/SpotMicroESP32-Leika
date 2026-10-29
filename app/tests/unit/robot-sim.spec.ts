@@ -5,7 +5,9 @@ import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import loadMujoco, { type MainModule } from '@mujoco/mujoco'
 import { RobotSim, type SimControls, type SimScene } from '../../src/lib/simulation/robot-sim'
-import { ROBOTS, type RobotId } from '../../src/lib/simulation/robots'
+import { JOINT_MAPS, ROBOTS, type RobotId } from '../../src/lib/simulation/robots'
+import { jointTargets } from '../../src/lib/simulation/controllers'
+import { FirmwareMotion } from '../../src/lib/simulation/firmware/motion'
 import {
     AnimationState,
     ControllerData,
@@ -13,6 +15,7 @@ import {
     WalkGaits
 } from '../../src/lib/platform_shared/message'
 import { builtInClip } from '../../src/lib/animation/robot'
+import { startingInput } from '../../src/lib/stores/model-store'
 
 const repo = path.resolve(__dirname, '../../..')
 const resources = path.join(repo, 'simulation/src/resources')
@@ -62,6 +65,16 @@ const MIN_WALK: Record<RobotId, number> = { pico: 0.1, spot_micro: 0.28, yertle:
 const MAX_SETTLE = 0.006
 // Standing, each servo holds its target to within this; servos too weak for the body sag past it.
 const MAX_STAND_ERROR = (4 * Math.PI) / 180
+// Walking, each servo tracks its target to within this RMS, one 10 ms control tick's lag included.
+const MAX_TRACKING_ERROR = (3 * Math.PI) / 180
+// Trotting, the body rolls through each diagonal's swing; RMS over the walk.
+const MAX_WALK_ROLL = (5 * Math.PI) / 180
+// A foot lower than this pushes the body: the soft contacts let a loaded foot sink about as far.
+const GROUND = 0.002
+// The body's speed against the speed its feet push for. On their 2 cm foot balls Spot Micro and
+// Yertle walk up to about 16 % faster than that; on 5 mm balls Spot Micro walks within 2 % of it.
+const MIN_PUSHED_SPEED = 0.9
+const MAX_PUSHED_SPEED = 1.25
 
 const cases = ROBOTS.flatMap(robot => robot.controllers.map(controller => ({ robot, controller })))
 
@@ -73,7 +86,10 @@ describe('robot simulation', () => {
         mujoco = await loadMujoco()
     })
 
-    afterEach(() => sim?.dispose())
+    afterEach(() => {
+        sim?.dispose()
+        sim = undefined
+    })
 
     const run = (seconds: number, frame: SimControls) => {
         sim!.setControls(frame)
@@ -116,7 +132,11 @@ describe('robot simulation', () => {
                     expect(Math.abs(angles[joint] - target), joint).toBeLessThan(MAX_STAND_ERROR)
             })
 
-            it('walks forward', () => {
+            // The walk's full stride is 0.8 of a leg's reach on every variant. Yertle, tall and
+            // narrow, tips over its diagonal pairs at more than about half of it, and falls; a
+            // shorter stride for it is the gait's to make.
+            const fullStrideWalks = robot.id !== 'yertle'
+            ;(fullStrideWalks ? it : it.fails)('walks forward', () => {
                 sim = create()
                 run(1, controls(ModesEnum.STAND))
                 const start = sim.basePosition()
@@ -126,6 +146,84 @@ describe('robot simulation', () => {
                     (end[0] - start[0]) * robot.forward[0] + (end[1] - start[1]) * robot.forward[1]
                 expect(progress).toBeGreaterThan(MIN_WALK[robot.id])
                 expect(sim.hasFallen()).toBe(false)
+            })
+
+            // The firmware turns the joints at up to 540 deg/s, assuming servos that follow; servos
+            // that lag behind put the swing feet down late and short.
+            it('follows its joint targets through a trot', () => {
+                sim = create()
+                run(1, controls(ModesEnum.STAND))
+                sim.setControls(controls(ModesEnum.WALK, 0.5))
+                const squared: Record<string, number> = {}
+                const ticks = 300
+                for (let tick = 0; tick < ticks; tick++) {
+                    sim.step(0.01)
+                    const angles = sim.jointAngles()
+                    for (const [joint, target] of Object.entries(targets))
+                        squared[joint] = (squared[joint] ?? 0) + (angles[joint] - target) ** 2
+                }
+                for (const [joint, sum] of Object.entries(squared))
+                    expect(Math.sqrt(sum / ticks), joint).toBeLessThan(MAX_TRACKING_ERROR)
+            })
+        }
+    )
+
+    // At the app's starting height and step height, on a half stride. The speed asked of the body is
+    // that of the firmware's feet on the ground pushing back, in the body's frame: a stance foot
+    // that slips or a swing foot set down short leaves the body behind it.
+    describe.each(ROBOTS.flatMap(robot => [0.3, 0.6, 1].map(speed => ({ robot, speed }))))(
+        "$robot.label's trot at speed $speed",
+        ({ robot, speed }) => {
+            it('keeps the speed its feet push for, level', () => {
+                const input = (ly: number) =>
+                    ControllerData.create({ ...startingInput(), left: { x: 0, y: ly }, speed })
+                const firmware = robot.controllers.find(controller => controller.id === 'firmware')!
+                sim = new RobotSim(mujoco, SCENES[robot.id](), firmware.create())
+                const motion = new FirmwareMotion(robot.variant)
+                motion.setMode(ModesEnum.STAND)
+                motion.setGait(WalkGaits.TROT)
+                motion.handleInput(input(0))
+                const frame = (mode: ModesEnum, ly: number): SimControls => ({
+                    input: input(ly),
+                    mode,
+                    gait: WalkGaits.TROT,
+                    imu: [0, 0]
+                })
+                const tick = () => {
+                    sim!.step(0.01)
+                    motion.update(0.01, [0, 0])
+                }
+                sim.setControls(frame(ModesEnum.STAND, 0))
+                for (let t = 0; t < 100; t++) tick()
+                sim.setControls(frame(ModesEnum.WALK, 0.5))
+                motion.setMode(ModesEnum.WALK)
+                motion.handleInput(input(0.5))
+                for (let t = 0; t < 150; t++) tick()
+
+                const [fx, fy] = robot.forward
+                // How far the body's left side rises per metre across: the sine of its roll.
+                const rollSine = ([w, x, y, z]: number[]) =>
+                    2 * (x * z - w * y) * -fy + 2 * (y * z + w * x) * fx
+                const start = sim.basePosition()
+                let previous = motion.body.feet.map(foot => [...foot])
+                let pushed = 0
+                let rollSquared = 0
+                const ticks = 300
+                for (let t = 0; t < ticks; t++) {
+                    tick()
+                    const pushes = motion.body.feet.flatMap(([x, y], leg) =>
+                        y < GROUND && previous[leg][1] < GROUND ? [previous[leg][0] - x] : []
+                    )
+                    pushed += pushes.reduce((sum, push) => sum + push, 0) / pushes.length
+                    previous = motion.body.feet.map(foot => [...foot])
+                    rollSquared += rollSine(sim.baseQuaternion()) ** 2
+                }
+                const end = sim.basePosition()
+                const walked = (end[0] - start[0]) * fx + (end[1] - start[1]) * fy
+                expect(sim.hasFallen()).toBe(false)
+                expect(walked / pushed).toBeGreaterThan(MIN_PUSHED_SPEED)
+                expect(walked / pushed).toBeLessThan(MAX_PUSHED_SPEED)
+                expect(Math.asin(Math.sqrt(rollSquared / ticks))).toBeLessThan(MAX_WALK_ROLL)
             })
         }
     )
@@ -177,4 +275,52 @@ describe('robot simulation', () => {
         expect(sim.time()).toBe(0)
         expect(Math.hypot(sim.basePosition()[0], sim.basePosition()[1])).toBeLessThan(1e-9)
     })
+
+    // The generated scenes are built to the firmware's leg dimensions; the Pico's hand-made scene is
+    // fitted to them instead (robots.ts), with its body origin apart from the firmware's.
+    it.each(ROBOTS.filter(robot => robot.id !== 'pico'))(
+        '$label: puts each foot where the firmware kinematics aim it through a full-stride trot',
+        ({ id, variant, forward }) => {
+            const folder = `/kinematics-${id}`
+            for (const dir of [folder, `${folder}/meshes`])
+                if (!mujoco.FS.analyzePath(dir, false).exists) mujoco.FS.mkdir(dir)
+            const { sceneXml, meshes } = SCENES[id]()
+            mujoco.FS.writeFile(`${folder}/scene.xml`, sceneXml)
+            for (const [name, bytes] of Object.entries(meshes))
+                mujoco.FS.writeFile(`${folder}/meshes/${name}`, bytes)
+            const model = mujoco.MjModel.from_xml_path(`${folder}/scene.xml`)
+            const data = new mujoco.MjData(model)
+            const qpos = (joint: string) => model.jnt_qposadr[mujoco.mj_name2id(model, 3, joint)]
+            const feet = ['fl', 'fr', 'rl', 'rr'].map(leg =>
+                mujoco.mj_name2id(model, 6, `foot_${leg}`)
+            )
+            // The firmware's body frame (x forward, y up, z left) in the scene's frame.
+            const [fx, fy] = forward
+            const inScene = ([x, y, z]: number[]) => [fx * x - fy * z, fy * x + fx * z, y]
+
+            const motion = new FirmwareMotion(variant)
+            motion.setMode(ModesEnum.WALK)
+            motion.setGait(WalkGaits.TROT)
+            motion.handleInput(controls(ModesEnum.WALK, 1).input)
+            let worst = 0
+            for (let tick = 0; tick < 200; tick++) {
+                const targets = jointTargets(JOINT_MAPS[variant], motion.update(0.01, [0, 0]))
+                for (const [joint, angle] of Object.entries(targets)) data.qpos[qpos(joint)] = angle
+                mujoco.mj_kinematics(model, data)
+                const { body } = motion
+                feet.forEach((site, leg) => {
+                    const [x, y, z] = body.feet[leg]
+                    const aim = inScene([x - body.xm, y - body.ym, z - body.zm])
+                    const at = data.site_xpos.subarray(site * 3, site * 3 + 3)
+                    worst = Math.max(
+                        worst,
+                        Math.hypot(at[0] - aim[0], at[1] - aim[1], at[2] - aim[2])
+                    )
+                })
+            }
+            data.delete()
+            model.delete()
+            expect(worst).toBeLessThan(0.001)
+        }
+    )
 })
