@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onDestroy } from 'svelte'
-    import AnimationPreview from '$lib/components/AnimationPreview.svelte'
+    import { HAS_3D_VIEW } from '$lib/build-flags'
+    import HostedOnly from '$lib/components/HostedOnly.svelte'
     import { DownloadIcon, Play, UploadIcon } from '$lib/components/icons'
     import { legMode, type Editor } from '$lib/animation/editor'
     import { legTarget } from '$lib/animation/player'
@@ -29,6 +30,7 @@
     let problem = $state<string | null>(null)
 
     const current = $derived($editor)
+    const playing = $derived(current.playing)
     const keyframe = $derived(current.document.keyframes[current.selected])
     // Joint legs are edited in the pose panel; a handle moves a foot.
     const handles = $derived(
@@ -92,6 +94,18 @@
     }
 
     $effect(() => stream?.show(current.frame.pose))
+
+    // Playback advances once an animation frame, with or without a preview to show it.
+    $effect(() => {
+        if (!playing) return
+        let last = performance.now()
+        let request = requestAnimationFrame(function advance(now) {
+            editor.tick(Math.min(0.1, (now - last) / 1000))
+            last = now
+            request = requestAnimationFrame(advance)
+        })
+        return () => cancelAnimationFrame(request)
+    })
 
     $effect(() => {
         if (!stream) return
@@ -163,15 +177,22 @@
 
     <div class="grid gap-4 lg:grid-cols-[3fr_2fr]">
         <div class="flex flex-col gap-3">
-            <div class="h-80 lg:h-[28rem]">
-                <AnimationPreview
-                    {variant}
-                    frame={current.frame}
-                    {handles}
-                    onMove={(leg, offset) => editor.setLeg(leg, offset)}
-                    onTick={dt => editor.tick(dt)}
-                />
-            </div>
+            {#if HAS_3D_VIEW}
+                <div class="h-80 lg:h-[28rem]">
+                    {#await import('$lib/components/AnimationPreview.svelte') then { default: AnimationPreview }}
+                        <AnimationPreview
+                            {variant}
+                            frame={current.frame}
+                            {handles}
+                            onMove={(leg, offset) => editor.setLeg(leg, offset)}
+                        />
+                    {/await}
+                </div>
+            {:else}
+                <div class="bg-base-200 rounded-xl">
+                    <HostedOnly what="The 3D preview" />
+                </div>
+            {/if}
             <Timeline {editor} {current} />
         </div>
         <div class="flex flex-col gap-6">

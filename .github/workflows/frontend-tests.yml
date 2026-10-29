@@ -61,3 +61,7 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      # Fails when 3D code reaches the app the robot serves (vite-plugin-no-3d.ts).
+      - name: Build the robot's app
+        run: pnpm build:embedded

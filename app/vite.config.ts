@@ -2,6 +2,7 @@ import { sveltekit } from '@sveltejs/kit/vite'
 import { defineConfig } from 'vite'
 import Icons from 'unplugin-icons/vite'
 import viteLittleFS from './vite-plugin-littlefs'
+import noThreeD from './vite-plugin-no-3d'
 import tailwindcss from '@tailwindcss/vite'
 
 const basePath = process.env.BASE_PATH ?? ''
@@ -18,7 +19,8 @@ export default defineConfig({
         Icons({
             compiler: 'svelte'
         }),
-        viteLittleFS()
+        viteLittleFS(),
+        embeddedBuild && noThreeD()
     ],
     build: {
         rollupOptions: { external: embeddedBuild ? [/^@mujoco\/mujoco/] : [] }

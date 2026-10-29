@@ -259,7 +259,7 @@ export function createEditor(variant: Variant) {
             player = undefined
             set(still({ ...current, playing: false, playerState: PlayerState.IDLE }))
         },
-        /** Advances playback by dt seconds; the preview calls it every animation frame. */
+        /** Advances playback by dt seconds; the editor page calls it every animation frame. */
         tick(dt: number) {
             if (!player || !current.playing) return
             const pose = player.update(dt)
