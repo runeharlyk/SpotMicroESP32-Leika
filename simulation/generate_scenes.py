@@ -87,6 +87,21 @@ def _urdf(robot: str) -> str:
     return re.sub(r"(<robot\b[^>]*>)", r"\1" + compiler, text, count=1)
 
 
+def _stand_on_foot_point(toe: mujoco.MjsBody) -> None:
+    """The firmware's kinematics end each leg in a point foot at the toe frame. The toe's collision
+    sphere is set on that point, its lowest point there with the shin upright, as Spot Micro's URDF
+    has it. Yertle's URDF centres a 2 cm sphere on the toe, which stood the robot 2 cm taller than
+    the firmware's body height and, the sphere turning about its centre with the shin, made the
+    stance feet slip. The shins' collision shapes are rough stand-ins that reach below the foot
+    (the convex hull of Yertle's tibia mesh, by 4 mm) or come within 3 mm of it (Spot Micro's box),
+    about as far as the soft contacts let a loaded foot sink, and took weight in stance; they are
+    left out, so a leg stands on its foot."""
+    (foot,) = (geom for geom in toe.geoms if geom.type == mujoco.mjtGeom.mjGEOM_SPHERE)
+    foot.pos = [0, 0, foot.size[0]]
+    for geom in toe.parent.geoms:
+        geom.contype, geom.conaffinity = 0, 0
+
+
 def _spec(robot: str) -> mujoco.MjSpec:
     config = ROBOTS[robot]
     spec = mujoco.MjSpec.from_string(_urdf(robot), assets=mesh_assets(robot))
@@ -94,13 +109,15 @@ def _spec(robot: str) -> mujoco.MjSpec:
     base.add_freejoint(name="root")
     base.add_site(name="imu")
     spec.worldbody.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05])
-    for leg, link in config["toes"].items():
-        spec.body(link).add_site(name=f"foot_{leg}")
     # The robot collides with the floor only: URDF collision boxes overlap between neighbouring
     # links, and self-contacts would lock the legs.
     for geom in spec.geoms:
         if geom.name != "floor":
             geom.contype, geom.conaffinity = 0, 1
+    for leg, link in config["toes"].items():
+        toe = spec.body(link)
+        toe.add_site(name=f"foot_{leg}")
+        _stand_on_foot_point(toe)
 
     for joint in spec.joints:
         if joint.type != mujoco.mjtJoint.mjJNT_HINGE:

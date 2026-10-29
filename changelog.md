@@ -113,6 +113,7 @@ All notable changes to this project will be documented in this file.
 - Fixes a robot turned by hand while it stands learning the turn as its gyro's bias, which left the odometry's heading turning on its own afterwards (Hexapod 194428c)
 - The start page no longer shows a saved robot as online when another robot answers at its old address
 - Eases the legs up from the rest pose after any time deactivated: the first tick took the whole time since the last active one as its step, so the legs were sent to full standing height at once
+- Fixes the simulated Yertle standing on a 2 cm ball centred on each foot point, 2 cm taller than the firmware set it and slipping as its shins turned: each generated robot's foot ball now rests on the firmware's foot point, and the shins' rough collision shapes no longer touch the floor
 
 ## [0.3.0]
 
