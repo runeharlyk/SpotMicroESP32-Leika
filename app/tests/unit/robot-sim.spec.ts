@@ -64,6 +64,8 @@ const MIN_WALK: Record<RobotId, number> = { pico: 0.1, spot_micro: 0.28, yertle:
 const MAX_SETTLE = 0.006
 // Standing, each servo holds its target to within this; servos too weak for the body sag past it.
 const MAX_STAND_ERROR = (4 * Math.PI) / 180
+// Walking, each servo tracks its target to within this RMS, one 10 ms control tick's lag included.
+const MAX_TRACKING_ERROR = (3 * Math.PI) / 180
 
 const cases = ROBOTS.flatMap(robot => robot.controllers.map(controller => ({ robot, controller })))
 
@@ -135,6 +137,24 @@ describe('robot simulation', () => {
                     (end[0] - start[0]) * robot.forward[0] + (end[1] - start[1]) * robot.forward[1]
                 expect(progress).toBeGreaterThan(MIN_WALK[robot.id])
                 expect(sim.hasFallen()).toBe(false)
+            })
+
+            // The firmware turns the joints at up to 540 deg/s, assuming servos that follow; servos
+            // that lag behind put the swing feet down late and short.
+            it('follows its joint targets through a trot', () => {
+                sim = create()
+                run(1, controls(ModesEnum.STAND))
+                sim.setControls(controls(ModesEnum.WALK, 0.5))
+                const squared: Record<string, number> = {}
+                const ticks = 300
+                for (let tick = 0; tick < ticks; tick++) {
+                    sim.step(0.01)
+                    const angles = sim.jointAngles()
+                    for (const [joint, target] of Object.entries(targets))
+                        squared[joint] = (squared[joint] ?? 0) + (angles[joint] - target) ** 2
+                }
+                for (const [joint, sum] of Object.entries(squared))
+                    expect(Math.sqrt(sum / ticks), joint).toBeLessThan(MAX_TRACKING_ERROR)
             })
         }
     )
