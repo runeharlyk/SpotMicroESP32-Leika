@@ -68,6 +68,24 @@ message ServoSettings {
 }
 
 // =============================================================================
+// Gait Settings - shared data types
+// =============================================================================
+
+// A walking gait's schedule (walk_state.h's GaitTuning). A field of 0 is the variant's default: a write of 0, or of
+// the default itself, has it follow the variant, and the robot reports every field as the gait walks it.
+message GaitParameters {
+    float stride = 1;       // the share of the variant's longest step a full stick strokes, 0.2 to 1
+    float stand_ratio = 2;  // the share of the cycle a foot stands (the duty): the trot 0.5 to 0.9, the crawl 0.8 to 0.95
+    float cadence = 3;      // cycles per second at a full speed slider, 0.25 to 6; half of it at half the slider
+}
+
+// The gait settings, stored on the robot. AUTO walks the trot's and the crawl's; a write without a gait keeps its.
+message GaitSettings {
+    GaitParameters trot = 1;
+    GaitParameters crawl = 2;
+}
+
+// =============================================================================
 // WiFi STA Settings - shared data types
 // =============================================================================
 

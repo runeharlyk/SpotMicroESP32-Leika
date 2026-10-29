@@ -65,6 +65,9 @@ message FeaturesDataResponse {
     // The servo, peripheral, WiFi and access point settings are state topics (Message's stored_*_settings): a
     // subscribe is answered with the stored group, and every stored change is pushed to every subscriber.
     bool settings_topics = 245;
+    // The gait settings are a state topic (Message's stored_gait_settings) and written by CorrelationRequest's
+    // gait_settings.
+    bool gait_settings = 246;
 }
 
 message FeaturesDataRequest { }
@@ -300,6 +303,7 @@ message CorrelationRequest {
         GoalStatusRequest goal_status_request = 252;
         OtaDownload ota_download = 270;
         AnimationPose animation_pose = 271;
+        api.GaitSettings gait_settings = 280;
     }
 }
 
@@ -334,6 +338,7 @@ message CorrelationResponse {
         OdometryData odometry = 240;
         GoalStatus goal_status = 250;
         OtaStatus ota_status = 270;
+        api.GaitSettings gait_settings = 280;
     }
 }
 
@@ -619,5 +624,6 @@ message Message {
         api.PeripheralSettings stored_peripheral_settings = 332;
         api.WifiSettings stored_wifi_settings = 333;
         api.APSettings stored_ap_settings = 334;
+        api.GaitSettings stored_gait_settings = 335;
     }
 }

@@ -40,6 +40,7 @@
 #include <settings/placeholders.h>
 #include <settings/imu_settings.h>
 #include <settings/settings_topic.h>
+#include <gait_settings_service.h>
 #include <variant.h>
 #include <algorithm>
 #include <atomic>
@@ -134,12 +135,14 @@ MDNSService mdnsService;
 WiFiService wifiService;
 APService apService;
 RobotService robotService;
+GaitSettingsService gaitSettings;
 
 // The settings groups as state topics: pushed on every stored change, whichever client or task made it.
 static SettingsTopic<api_ServoSettings> servoSettingsTopic {servoController.protoHandler};
 static SettingsTopic<api_PeripheralSettings> peripheralSettingsTopic {peripherals.protoHandler};
 static SettingsTopic<api_WifiSettings> wifiSettingsTopic {wifiService.protoHandler};
 static SettingsTopic<api_APSettings> apSettingsTopic {apService.protoHandler};
+static SettingsTopic<api_GaitSettings> gaitSettingsTopic {gaitSettings.protoHandler};
 Telemetry telemetry;
 EspOtaFlash otaFlash;
 OtaSession otaSession {otaFlash};
@@ -348,8 +351,9 @@ static std::vector<std::function<void(const ReplyFiller &)>> variantReplies;
 
 static void finishVariantSwitch() {
     mdnsService.setVariant(variantName(activeVariant.load()));
-    // The servo settings carry the variant's joint model.
+    // The servo settings carry the variant's joint model, and the gait settings its defaults.
     pushToAll(socket_message_Message_stored_servo_settings_tag);
+    pushToAll(socket_message_Message_stored_gait_settings_tag);
     std::vector<std::function<void(const ReplyFiller &)>> replies;
     {
         std::lock_guard<std::mutex> lock(variantRepliesMutex);
@@ -451,6 +455,8 @@ static constexpr Topic TOPICS[] = {
      [](SnapshotSink &sink) { wifiSettingsTopic.snapshot(sink); }},
     {socket_message_Message_stored_ap_settings_tag, TopicKind::STATE,
      [](SnapshotSink &sink) { apSettingsTopic.snapshot(sink); }},
+    {socket_message_Message_stored_gait_settings_tag, TopicKind::STATE,
+     [](SnapshotSink &sink) { gaitSettingsTopic.snapshot(sink); }},
 };
 static_assert(servesEveryTopic(TOPICS), "TOPICS serves every topic of TOPIC_KINDS, a snapshot for each state");
 
@@ -465,6 +471,8 @@ static void pushSettingsOnChange() {
         [](const std::string &) { pushToAll(socket_message_Message_stored_wifi_settings_tag); }, false);
     apService.addUpdateHandler(
         [](const std::string &) { pushToAll(socket_message_Message_stored_ap_settings_tag); }, false);
+    gaitSettings.addUpdateHandler(
+        [](const std::string &) { pushToAll(socket_message_Message_stored_gait_settings_tag); }, false);
 }
 
 void setupEventSocket() {
@@ -710,6 +718,19 @@ void setupEventSocket() {
              applySettings(peripherals.protoHandler, req.request.peripheral_settings, res,
                            socket_message_CorrelationResponse_peripheral_settings_tag,
                            res.response.peripheral_settings);
+         }},
+
+        // A value out of its gait's range is refused with the reason; the walk takes a stored change on its next tick.
+        {socket_message_CorrelationRequest_gait_settings_tag,
+         [](const auto &req, auto &res, Client client) {
+             if (const char *refusal = GaitSettings_refusal(req.request.gait_settings)) {
+                 res.status_code = 400;
+                 strncpy(res.error_message, refusal, sizeof(res.error_message) - 1);
+             } else {
+                 gaitSettings.protoHandler.update(req.request.gait_settings);
+             }
+             replyWithSettings(gaitSettings.protoHandler, res, socket_message_CorrelationResponse_gait_settings_tag,
+                               res.response.gait_settings);
          }},
 
         // Both defer the work by 250 ms, so this reply leaves before the device goes down.
@@ -1033,12 +1054,15 @@ void SpotControlLoopEntry(void *) {
         const ImuSample imu = peripherals.imuSample();
         const gesture_t gesture = peripherals.takeGesture();
         motionService.useServoSpeedLimit(servoController.speedLimit());
+        const std::array<GaitTuning, 2> tunings = gaitSettings.tunings();
+        motionService.useGaitTuning(tunings[0], tunings[1]);
         motionService.update(imu, updating() ? gesture_t::eGestureNone : gesture);
         if (motionService.takeModeApplied())
             motionService.isActive() ? servoController.activate() : servoController.deactivate();
         applyServoSwitch();
         if (const auto variant = motionService.takeVariantApplied()) {
             servoController.useJointModel(jointModelFor(*variant));
+            gaitSettings.useConfig(kinConfigFor(*variant));
             activeVariant = *variant;
             server.queueWork(finishVariantSwitch);
         }
@@ -1254,6 +1278,8 @@ extern "C" void app_main(void) {
     else ESP_LOGW("main", "No variant chosen: the servos stay asleep until one is chosen in the app");
     motionService.useConfig(kinConfigFor(bootVariant));
     servoController.useJointModel(jointModelFor(bootVariant));
+    gaitSettings.begin();
+    gaitSettings.useConfig(kinConfigFor(bootVariant));
     peripherals.begin();
     driveLeds();
     peripherals.addUpdateHandler([](const std::string &) { driveLeds(); }, false);

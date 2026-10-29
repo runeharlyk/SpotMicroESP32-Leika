@@ -184,6 +184,15 @@
       "colorbar": 30
     },
     "api.CameraSettingsRequest": {},
+    "api.GaitParameters": {
+      "stride": 1,
+      "stand_ratio": 2,
+      "cadence": 3
+    },
+    "api.GaitSettings": {
+      "trot": 1,
+      "crawl": 2
+    },
     "api.ImuSettings": {
       "mounting": 1,
       "mag_alignment": 2,
@@ -450,7 +459,8 @@
       "goal_cancel": 251,
       "goal_status_request": 252,
       "ota_download": 270,
-      "animation_pose": 271
+      "animation_pose": 271,
+      "gait_settings": 280
     },
     "socket_message.CorrelationResponse": {
       "correlation_id": 1,
@@ -480,7 +490,8 @@
       "core_dump_report": 230,
       "odometry": 240,
       "goal_status": 250,
-      "ota_status": 270
+      "ota_status": 270,
+      "gait_settings": 280
     },
     "socket_message.Directory": {
       "name": 1
@@ -589,6 +600,7 @@
       "walk_nn": 230,
       "ota_download": 240,
       "settings_topics": 245,
+      "gait_settings": 246,
       "power": 250,
       "power_detected": 251
     },
@@ -694,7 +706,8 @@
       "stored_servo_settings": 331,
       "stored_peripheral_settings": 332,
       "stored_wifi_settings": 333,
-      "stored_ap_settings": 334
+      "stored_ap_settings": 334,
+      "stored_gait_settings": 335
     },
     "socket_message.ModeData": {
       "mode": 1

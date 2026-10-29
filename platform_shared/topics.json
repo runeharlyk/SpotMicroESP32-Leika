@@ -17,6 +17,7 @@
     { "name": "stored_servo_settings", "tag": 331, "kind": "state" },
     { "name": "stored_peripheral_settings", "tag": 332, "kind": "state" },
     { "name": "stored_wifi_settings", "tag": 333, "kind": "state" },
-    { "name": "stored_ap_settings", "tag": 334, "kind": "state" }
+    { "name": "stored_ap_settings", "tag": 334, "kind": "state" },
+    { "name": "stored_gait_settings", "tag": 335, "kind": "state" }
   ]
 }

@@ -1,5 +1,6 @@
 import type { MainModule, MjData, MjModel } from '@mujoco/mujoco'
 import type { Animation } from '$lib/platform_shared/animation'
+import type { GaitSettings } from '$lib/platform_shared/api'
 import type {
     AnimationParam,
     AnimationStatus,
@@ -15,6 +16,8 @@ export interface SimControls {
     mode: ModesEnum
     gait: WalkGaits
     imu: [roll: number, pitch: number]
+    /** The gait settings the simulated robot walks, as a robot stores them; without them, the variant's defaults. */
+    gaitSettings?: GaitSettings
 }
 
 export interface SimController {

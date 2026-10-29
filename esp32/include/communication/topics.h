@@ -37,6 +37,7 @@ inline constexpr TopicKindEntry TOPIC_KINDS[] = {
     {socket_message_Message_stored_peripheral_settings_tag, TopicKind::STATE},
     {socket_message_Message_stored_wifi_settings_tag, TopicKind::STATE},
     {socket_message_Message_stored_ap_settings_tag, TopicKind::STATE},
+    {socket_message_Message_stored_gait_settings_tag, TopicKind::STATE},
 };
 
 constexpr bool isStateTopic(int32_t tag) {

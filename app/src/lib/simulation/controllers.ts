@@ -1,4 +1,5 @@
 import type { ControllerData } from '$lib/platform_shared/message'
+import type { GaitParameters, GaitSettings } from '$lib/platform_shared/api'
 import type { Variant } from '$lib/kinematics-variants'
 import { DIR, FirmwareMotion } from './firmware/motion'
 import { DEG2RAD_F, inverseKinematics } from './firmware/kinematics'
@@ -39,6 +40,13 @@ export interface JointMap {
     kneeRelativeToBody?: boolean
 }
 
+// A gait the settings leave out walks its defaults, as a field of 0 does.
+const tuningOf = (gait: GaitParameters | undefined) => ({
+    stride: gait?.stride ?? 0,
+    standRatio: gait?.standRatio ?? 0,
+    cadence: gait?.cadence ?? 0
+})
+
 const sameInput = (a: ControllerData, b: ControllerData) =>
     a.left?.x === b.left?.x &&
     a.left?.y === b.left?.y &&
@@ -49,14 +57,20 @@ const sameInput = (a: ControllerData, b: ControllerData) =>
     a.s1 === b.s1
 
 /**
- * The firmware's motion code (firmware/motion.ts, pinned to the headers). It receives mode, gait
- * and input only when they change, as the app's messages reach the robot, plays clips as it does,
- * and holds its last angles while deactivated.
+ * The firmware's motion code (firmware/motion.ts, pinned to the headers). It receives mode, gait,
+ * input and gait settings only when they change, as the app's messages reach the robot, plays clips
+ * as it does, and holds its last angles while deactivated.
  */
 export class FirmwareController implements SimController {
     private motion: FirmwareMotion
     private previous:
-        { mode: SimControls['mode']; gait: SimControls['gait']; input: ControllerData } | undefined
+        | {
+              mode: SimControls['mode']
+              gait: SimControls['gait']
+              input: ControllerData
+              gaitSettings: GaitSettings | undefined
+          }
+        | undefined
     readonly clips: ClipPlayer = {
         playClip: (clip, params) => this.motion.playClip(clip, params),
         stopClip: () => this.motion.stopClip(),
@@ -78,12 +92,19 @@ export class FirmwareController implements SimController {
         return this.targets(inverseKinematics(cfg, body).map((angle, i) => angle * DIR[i]))
     }
 
-    tick({ input, mode, gait, imu }: SimControls) {
+    tick({ input, mode, gait, imu, gaitSettings }: SimControls) {
         const previous = this.previous
         if (!previous || mode !== previous.mode) this.motion.setMode(mode)
         if (!previous || gait !== previous.gait) this.motion.setGait(gait)
         if (!previous || !sameInput(input, previous.input)) this.motion.handleInput(input)
-        this.previous = { mode, gait, input: structuredClone(input) }
+        if (!previous || JSON.stringify(gaitSettings) !== JSON.stringify(previous.gaitSettings))
+            this.motion.useGaitTuning(tuningOf(gaitSettings?.trot), tuningOf(gaitSettings?.crawl))
+        this.previous = {
+            mode,
+            gait,
+            input: structuredClone(input),
+            gaitSettings: structuredClone(gaitSettings)
+        }
         return this.targets(this.motion.update(CONTROL_DT, imu))
     }
 

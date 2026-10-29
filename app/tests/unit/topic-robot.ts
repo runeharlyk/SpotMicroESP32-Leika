@@ -15,6 +15,7 @@ import {
 } from '../../src/lib/platform_shared/message'
 import {
     APSettings,
+    GaitSettings,
     PeripheralSettings,
     ServoSettings,
     WifiSettings,
@@ -40,7 +41,8 @@ const BOOT_VALUES: Record<string, unknown> = {
     storedServoSettings: ServoSettings.create(),
     storedPeripheralSettings: PeripheralSettings.create(),
     storedWifiSettings: WifiSettings.create(),
-    storedApSettings: APSettings.create()
+    storedApSettings: APSettings.create(),
+    storedGaitSettings: GaitSettings.create()
 }
 
 export type Responder = (

@@ -5,6 +5,7 @@ import { connectionFeatures } from '$lib/stores/featureFlags'
 import { socket } from '$lib/stores/socket'
 import {
     describeWatchFailure,
+    settingsTopicFeature,
     type SettingsTopic,
     type ValueOf,
     type Watched
@@ -29,8 +30,8 @@ const LIVE: SettingsLink = { features: connectionFeatures, from: socket }
 
 /**
  * A settings group as the robot stores it, from its state topic: the stored value and every stored change, whichever
- * client or task made it. The topic is followed once the robot's features are in and say it serves the settings topics;
- * firmware from before them is named as too old and not subscribed to, since it would answer nothing.
+ * client or task made it. The topic is followed once the robot's features are in and say it serves the group's topic;
+ * firmware from before it is named as too old and not subscribed to, since it would answer nothing.
  */
 export const storedSettings = <F extends SettingsTopic>(
     topic: F,
@@ -39,7 +40,7 @@ export const storedSettings = <F extends SettingsTopic>(
     const followed = watch(topic, from)
     const gate = derived(features, $features =>
         $features === null ? 'waiting'
-        : $features.settingsTopics ? 'follow'
+        : $features[settingsTopicFeature(topic)] ? 'follow'
         : 'too-old'
     )
     return readable<Watched<ValueOf<F>>>(WAITING, set => {

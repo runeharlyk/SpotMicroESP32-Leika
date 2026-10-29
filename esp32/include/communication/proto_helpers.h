@@ -58,6 +58,7 @@ DEFINE_API_MESSAGE_TRAITS(ServoSettings, stored_servo_settings)
 DEFINE_API_MESSAGE_TRAITS(PeripheralSettings, stored_peripheral_settings)
 DEFINE_API_MESSAGE_TRAITS(WifiSettings, stored_wifi_settings)
 DEFINE_API_MESSAGE_TRAITS(APSettings, stored_ap_settings)
+DEFINE_API_MESSAGE_TRAITS(GaitSettings, stored_gait_settings)
 
 #undef DEFINE_API_MESSAGE_TRAITS
 

@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 #include <communication/comm_base.hpp>
+#include <gait_settings_service.h>
 #include <motion.h>
 #include <peripherals/servo_controller.h>
 #include <settings/settings_topic.h>
@@ -92,6 +93,7 @@ class PipeLink : public CommAdapterBase {
 PipeLink pipeLink;
 MotionService motionService;
 ServoController servoController;
+GaitSettingsService gaitSettings;
 Telemetry telemetry;
 KinematicsVariant variant;
 char elfSha256[65];
@@ -126,6 +128,7 @@ void reportFeatures(socket_message_CorrelationResponse &res) {
     features.imu = features.imu_detected = true;
     features.servo = features.servo_detected = servoController.detected();
     features.settings_topics = true;
+    features.gait_settings = true;
     features.device_id = text("virtual");
     std::strncpy(features.robot_name, "Virtual robot", sizeof(features.robot_name) - 1);
     std::strncpy(features.hostname, "localhost", sizeof(features.hostname) - 1);
@@ -137,6 +140,17 @@ void answer(const socket_message_CorrelationRequest &req, int clientId) {
     res.status_code = 200;
     switch (req.which_request) {
         case socket_message_CorrelationRequest_features_data_request_tag: reportFeatures(res); break;
+        // As main.cpp answers it; the settings live only as long as the process, as no file system backs them.
+        case socket_message_CorrelationRequest_gait_settings_tag:
+            if (const char *refusal = GaitSettings_refusal(req.request.gait_settings)) {
+                res.status_code = 400;
+                std::strncpy(res.error_message, refusal, sizeof(res.error_message) - 1);
+            } else {
+                gaitSettings.protoHandler.update(req.request.gait_settings);
+            }
+            res.which_response = socket_message_CorrelationResponse_gait_settings_tag;
+            gaitSettings.protoHandler.read(res.response.gait_settings);
+            break;
         default:
             res.status_code = 400;
             std::strncpy(res.error_message, "Not available on the virtual robot", sizeof(res.error_message) - 1);
@@ -170,6 +184,7 @@ void putIdle(SnapshotSink &sink) {
 void putNothing(SnapshotSink &) {}
 
 SettingsTopic<api_ServoSettings> servoSettingsTopic {servoController.protoHandler};
+SettingsTopic<api_GaitSettings> gaitSettingsTopic {gaitSettings.protoHandler};
 
 // main.cpp's topic table. The virtual robot answers no goal or clip request and has no network or update, so their
 // statuses stay at their idle value.
@@ -194,6 +209,8 @@ constexpr Topic TOPICS[] = {
     {socket_message_Message_stored_peripheral_settings_tag, TopicKind::STATE, putNothing},
     {socket_message_Message_stored_wifi_settings_tag, TopicKind::STATE, putNothing},
     {socket_message_Message_stored_ap_settings_tag, TopicKind::STATE, putNothing},
+    {socket_message_Message_stored_gait_settings_tag, TopicKind::STATE,
+     [](SnapshotSink &sink) { gaitSettingsTopic.snapshot(sink); }},
 };
 static_assert(servesEveryTopic(TOPICS), "TOPICS serves every topic of TOPIC_KINDS, a snapshot for each state");
 
@@ -212,6 +229,8 @@ void handleMessages() {
     pipeLink.onSubscribed([](int32_t tag, int clientId) {
         if (tag == socket_message_Message_telemetry_batch_tag) sendTelemetryHeader(clientId);
     });
+    gaitSettings.addUpdateHandler(
+        [](const std::string &) { pipeLink.push(socket_message_Message_stored_gait_settings_tag); }, false);
 }
 
 // As main.cpp's publishMotion: the robot pushes its mode and gait on a change.
@@ -238,6 +257,8 @@ void streamTelemetry() {
 void controlTick(uint32_t seq, int64_t previousStart, int64_t start) {
     const ImuSample imu = levelImu(start);
     motionService.useServoSpeedLimit(servoController.speedLimit());
+    const std::array<GaitTuning, 2> tunings = gaitSettings.tunings();
+    motionService.useGaitTuning(tunings[0], tunings[1]);
     motionService.update(imu, eGestureNone);
     if (motionService.takeModeApplied())
         motionService.isActive() ? servoController.activate() : servoController.deactivate();
@@ -289,6 +310,8 @@ int main(int argc, char **argv) {
     motionService.useConfig(kinConfigFor(variant));
     servoController.useJointModel(jointModelFor(variant));
     servoController.begin();
+    gaitSettings.begin();
+    gaitSettings.useConfig(kinConfigFor(variant));
     motionService.begin();
     handleMessages();
     std::thread reader(readFrames);

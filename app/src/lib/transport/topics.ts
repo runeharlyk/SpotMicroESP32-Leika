@@ -8,6 +8,7 @@ import {
 } from '$lib/platform_shared/message'
 import {
     APSettings,
+    GaitSettings,
     PeripheralSettings,
     ServoSettings,
     WifiSettings,
@@ -15,17 +16,22 @@ import {
 } from '$lib/platform_shared/api'
 
 /**
- * The settings groups the robot serves as state topics, when its features say `settingsTopics`: the group as stored,
- * pushed on every stored change; a page writes it by request.
+ * The settings groups the robot serves as state topics, when its features say so (settingsTopicFeature): the group
+ * as stored, pushed on every stored change; a page writes it by request.
  */
 export const SETTINGS_TOPICS = [
     ServoSettings,
     PeripheralSettings,
     WifiSettings,
-    APSettings
+    APSettings,
+    GaitSettings
 ] as const
 
 export type SettingsTopic = (typeof SETTINGS_TOPICS)[number]
+
+/** The feature by which a robot says it serves a settings group's topic: the gait settings came after the others. */
+export const settingsTopicFeature = (topic: SettingsTopic): 'gaitSettings' | 'settingsTopics' =>
+    topic === GaitSettings ? 'gaitSettings' : 'settingsTopics'
 
 /**
  * The robot's state topics, as platform_shared/topics.json lists them (tests/unit/topics.spec.ts checks this table

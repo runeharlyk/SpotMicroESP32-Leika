@@ -52,6 +52,7 @@ export const REQUEST_KINDS: Record<RequestKey, RequestKind> = {
     animationPlay: 'action',
     animationStop: 'action',
     animationPose: 'action',
+    gaitSettings: 'setting',
     coreDumpRequest: 'read',
     coreDumpDownload: 'read',
     coreDumpErase: 'action',
