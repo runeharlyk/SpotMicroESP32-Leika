@@ -67,6 +67,9 @@ static void aSubscribeIsAnsweredWithTheStoredGroupMaskedThenTheAck() {
     CHECK(std::string(sent.wifi_networks[0].ssid) == "home");
     CHECK(std::string(sent.wifi_networks[0].password) == STORED_PASSWORD_MASK);
     CHECK(frames[1].message.which_message == socket_message_Message_sub_notif_tag);
+    // The first snapshot took the copy's memory: PSRAM, else internal RAM that takes byte access, never the classic
+    // ESP32's IRAM, which takes 32-bit access only.
+    CHECK(heapCapsPreferred[0] == MALLOC_CAP_SPIRAM && heapCapsPreferred[1] == (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 }
 
 // Every client sees a change, whichever made it; a save that stores nothing new pushes nothing, and its reply settles

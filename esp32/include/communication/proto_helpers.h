@@ -3,6 +3,7 @@
 #include <pb_encode.h>
 #include <pb_decode.h>
 #include <platform_shared/message.pb.h>
+#include <utils/psram.h>
 #include <functional>
 #include <map>
 
@@ -79,7 +80,7 @@ class ProtoDecoder {
     template <typename T>
     void on(std::function<void(const T&, int)> handler) {
         handlers_[MessageTraits<T>::tag] = [handler, this](int clientId) {
-            handler(MessageTraits<T>::access(msg_), clientId);
+            handler(MessageTraits<T>::access(*msg_), clientId);
         };
     }
 
@@ -87,24 +88,24 @@ class ProtoDecoder {
     bool decode(const uint8_t* data, size_t len, int clientId) {
         pb_istream_t stream = pb_istream_from_buffer(data, len);
 
-        if (!pb_decode(&stream, socket_message_Message_fields, &msg_)) {
+        if (!pb_decode(&stream, socket_message_Message_fields, &*msg_)) {
             return false;
         }
 
-        const bool handled = (filter_ && !filter_(msg_, clientId)) || dispatch(clientId);
-        pb_release(socket_message_Message_fields, &msg_);
+        const bool handled = (filter_ && !filter_(*msg_, clientId)) || dispatch(clientId);
+        pb_release(socket_message_Message_fields, &*msg_);
         return handled;
     }
 
   private:
     bool dispatch(int clientId) {
-        switch (msg_.which_message) {
+        switch (msg_->which_message) {
             case socket_message_Message_sub_notif_tag:
-                if (subscribeHandler_) subscribeHandler_(msg_.message.sub_notif.tag, clientId);
+                if (subscribeHandler_) subscribeHandler_(msg_->message.sub_notif.tag, clientId);
                 return true;
 
             case socket_message_Message_unsub_notif_tag:
-                if (unsubscribeHandler_) unsubscribeHandler_(msg_.message.unsub_notif.tag, clientId);
+                if (unsubscribeHandler_) unsubscribeHandler_(msg_->message.unsub_notif.tag, clientId);
                 return true;
 
             case socket_message_Message_pingmsg_tag:
@@ -112,7 +113,7 @@ class ProtoDecoder {
                 return true;
 
             default: {
-                auto it = handlers_.find(msg_.which_message);
+                auto it = handlers_.find(msg_->which_message);
                 if (it != handlers_.end()) {
                     it->second(clientId);
                     return true;
@@ -122,7 +123,7 @@ class ProtoDecoder {
         }
     }
 
-    socket_message_Message msg_ = socket_message_Message_init_zero;
+    InPsram<socket_message_Message> msg_;  // in PSRAM where the board has it, as the link's own (comm_base.hpp)
     SubscribeHandler subscribeHandler_;
     UnsubscribeHandler unsubscribeHandler_;
     PingHandler pingHandler_;

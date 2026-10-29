@@ -52,5 +52,5 @@ An IMU message is at most 35 bytes, ten a second, and a stick input at most 42 b
 
 On the `esp32-s3-n8r2` build, `sdkconfig.defaults.ble` takes the WiFi driver's TX and RX paths out of IRAM and its buffers into PSRAM, as Hexapod found it needed beside the camera and the access point.
 Against the build without Bluetooth, the image grows by 318 KB of flash, and static internal RAM shrinks by 14 KB: Bluetooth adds about 2 KB of `.bss` and `.data`, and the WiFi code moved to flash frees 16 KB of IRAM.
-The link object (an encode buffer and a decoded message, 11 KB) lives in PSRAM.
+The link's encode buffer and messages (11 KB) live in PSRAM, as every link's do.
 The controller, the NimBLE host task and the link's task take their memory from the internal heap when the link starts; the robot logs how much at boot, as "Bluetooth took N bytes of internal RAM, M left".

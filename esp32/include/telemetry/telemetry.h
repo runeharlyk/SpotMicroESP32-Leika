@@ -5,6 +5,7 @@
 #include <platform_shared/message.pb.h>
 #include <peripherals/imu/imu_math.h>
 #include <telemetry/spsc_ring.h>
+#include <utils/psram.h>
 
 inline void imuToProto(const ImuSample &sample, socket_message_ImuSample &proto) {
     proto.t_us = static_cast<uint64_t>(sample.t_us);
@@ -34,25 +35,27 @@ class Telemetry {
 
     void record(const socket_message_TickSample &tick) {
         if (!recording()) return;
-        if (!_ring.push(tick)) _dropped.fetch_add(1, std::memory_order_relaxed);
+        if (!_ring->push(tick)) _dropped.fetch_add(1, std::memory_order_relaxed);
     }
 
     bool takeBatch(socket_message_TelemetryBatch &batch) {
-        if (_ring.size() < BATCH_TICKS) return false;
+        if (_ring->size() < BATCH_TICKS) return false;
         batch = socket_message_TelemetryBatch_init_zero;
         batch.batch_seq = _batchSeq++;
         batch.dropped_ticks = droppedTicks();
-        while (batch.ticks_count < BATCH_TICKS && _ring.pop(batch.ticks[batch.ticks_count])) batch.ticks_count++;
+        while (batch.ticks_count < BATCH_TICKS && _ring->pop(batch.ticks[batch.ticks_count])) batch.ticks_count++;
         return true;
     }
 
     /** Called by the service task while nobody listens, so a new recording starts with fresh ticks only. */
-    void discardUnsent() { _ring.discard(); }
+    void discardUnsent() { _ring->discard(); }
 
     uint32_t droppedTicks() const { return _dropped.load(std::memory_order_relaxed); }
 
   private:
-    SpscRing<socket_message_TickSample, RING_TICKS> _ring;
+    // Some 23 KB, in PSRAM where the board has it (utils/psram.h): the ring's indices are only loaded and stored, and
+    // _dropped, which is incremented, stays here.
+    InPsram<SpscRing<socket_message_TickSample, RING_TICKS>> _ring;
     std::atomic<bool> _recording {false};
     std::atomic<uint32_t> _dropped {0};
     uint32_t _batchSeq = 0;

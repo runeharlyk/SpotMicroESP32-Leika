@@ -68,6 +68,7 @@ All notable changes to this project will be documented in this file.
 - Shortens the walk's stroke, the crawl's body shift and the step height where they would put a foot out of reach, through each variant's leg geometry: at full stick, 259 of the Pico's 325 trot commands and 307 of its 325 crawl commands straightened a knee or folded a foot onto its hip. A forward trot at the app's settings keeps its whole stroke; sideways and turning full sticks, and the crawl, walk slower
 - Runs the simulation, its training and the app's Training controller on the firmware's own walk for the Spot Pico (the MINI's stand height, stride, lift, 1 Hz cadence and command smoothing, from the same velocity-to-sticks map the Python client sends the robot, with the walk's joint speed cap, stop and reach bound) instead of a gait tuned apart from it, and turns the Training controller the way the firmware does
 - Draws the 3D views (the simulation, the robot's pose and the animation preview) only on a frame that changed what they show, instead of every animation frame, so an idle page leaves the GPU alone (Hexapod 442b4b5)
+- Keeps the telemetry ring and its batch, and every link's encode buffer and messages, in PSRAM on the boards that have it (the S3 builds and the AI-Thinker): static internal RAM falls by 48 KB, left to WiFi, Bluetooth and the camera; a board without PSRAM takes them from internal RAM at boot
 
 ### Fixed
 
@@ -104,6 +105,7 @@ All notable changes to this project will be documented in this file.
 - Fixes the simulated Yertle standing on a 2 cm ball centred on each foot point, 2 cm taller than the firmware set it and slipping as its shins turned: each generated robot's foot ball now rests on the firmware's foot point, and the shins' rough collision shapes no longer touch the floor
 - Fixes the simulated Spot Micro and Yertle putting their feet up to 28 and 11 mm from where the firmware aimed them: their generated legs, taken from URDFs of other proportions (Spot Micro's hips 186 mm apart against the firmware's 207.5, Yertle's coxa 27 mm against 35), are now built to the firmware's dimensions
 - Fixes the simulated Spot Micro's and Yertle's servos trailing the walk by about 50 ms, 6 to 7 degrees RMS, which set the swing feet down late and short: their damping is now the back-EMF of a servo at the MG92B's speed, which the firmware assumes for every variant, and they trail by about 12 ms as the Pico's do
+- Fixes a settings topic's copy on a classic ESP32 without PSRAM being able to come from IRAM, which takes 32-bit access only, rather than from byte-accessible internal RAM
 
 ## [0.3.0]
 

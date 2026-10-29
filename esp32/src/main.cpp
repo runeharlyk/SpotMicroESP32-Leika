@@ -3,7 +3,7 @@
 #include <esp_log.h>
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
-#include <esp_heap_caps.h>
+#include <utils/psram.h>
 #include <nvs_flash.h>
 #include <wifi/wifi_idf.h>
 #include <functional>
@@ -56,9 +56,7 @@
 Websocket wsSocket {server, "/api/ws"};
 SerialLink serialLink;
 #if CONFIG_BT_NIMBLE_ENABLED
-// A link holds an encode buffer and a decoded message, 11 KB, and internal RAM is what Bluetooth runs short of.
-static NimbleLink &bleLink =
-    *new (heap_caps_malloc_prefer(sizeof(NimbleLink), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_INTERNAL)) NimbleLink();
+static NimbleLink bleLink;
 #endif
 
 // Every link a client can be on: each takes the same messages, and a stream goes to its subscribers on each.
@@ -1229,9 +1227,9 @@ void serviceLoopEntry(void *) {
         const bool listening = anyTelemetrySubscribers();
         telemetry.setRecording(listening);
         if (!listening) telemetry.discardUnsent();
-        static socket_message_TelemetryBatch batch;
+        static InPsram<socket_message_TelemetryBatch> batch;  // some 3.6 KB (utils/psram.h)
         static uint32_t batchesSent = 0, batchesFailed = 0;
-        while (telemetry.takeBatch(batch)) (emitTelemetry(batch) ? batchesSent : batchesFailed)++;
+        while (telemetry.takeBatch(*batch)) (emitTelemetry(*batch) ? batchesSent : batchesFailed)++;
         EXECUTE_EVERY_N_MS(1000, {
             if (telemetry.recording()) {
                 socket_message_TelemetryNetwork network = socket_message_TelemetryNetwork_init_zero;
