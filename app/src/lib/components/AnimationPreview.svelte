@@ -37,11 +37,9 @@
         /** Foot legs of the selected keyframe, with their offsets (mm), that can be dragged. */
         handles?: { leg: number; offset: Vec3 }[]
         onMove?: (leg: number, offset: Vec3) => void
-        /** Called every rendered frame with the seconds since the last, to advance playback. */
-        onTick?: (dt: number) => void
     }
 
-    const { variant, frame, handles = [], onMove, onTick }: Props = $props()
+    const { variant, frame, handles = [], onMove }: Props = $props()
 
     const HANDLE_RADIUS = 0.12
     const HANDLE_COLOR = 0xffcc00
@@ -59,7 +57,6 @@
     let lift = 0
     let control: TransformControls | undefined
     let dragging = false
-    let last = performance.now()
     const cfg = $derived(kinConfig(variant))
 
     const pose = (angles: number[]) => {
@@ -165,15 +162,6 @@
         scene.invalidate()
     }
 
-    // Advances playback, which changes nothing here itself: the frame it moves to comes back as `frame`, and show()
-    // marks the scene for the next animation frame.
-    const render = () => {
-        const now = performance.now()
-        onTick?.(Math.min(0.1, (now - last) / 1000))
-        last = now
-        return false
-    }
-
     onMount(async () => {
         await populateModelCache()
         const loaded = get(model) as URDFRobot | undefined
@@ -194,7 +182,6 @@
             .addAmbientLight({ color: 0xffffff, intensity: 0.5 })
             .addGroundPlane({ y: 0 })
             .fillParent()
-            .addRenderCb(render)
             .startRenderLoop()
         scene.scene.add(body, handleGroup)
         fit()

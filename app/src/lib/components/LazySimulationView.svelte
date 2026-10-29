@@ -1,5 +1,6 @@
 <script lang="ts">
     import { HAS_3D_VIEW } from '$lib/build-flags'
+    import HostedOnly from './HostedOnly.svelte'
 </script>
 
 {#if HAS_3D_VIEW}
@@ -7,7 +8,7 @@
         <SimulationView />
     {/await}
 {:else}
-    <div class="flex h-full w-full items-center justify-center p-4 text-center text-sm opacity-60">
-        The simulation is part of the web app, not the controller built into the robot.
-    </div>
+    <HostedOnly what="The simulation">
+        <p>Here the controls drive the robot.</p>
+    </HostedOnly>
 {/if}

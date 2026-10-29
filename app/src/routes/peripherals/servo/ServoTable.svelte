@@ -14,6 +14,7 @@
     } from '$lib/calibration/leg-pose'
     import LegDiagram from './LegDiagram.svelte'
     import { HAS_3D_VIEW } from '$lib/build-flags'
+    import HostedOnly from '$lib/components/HostedOnly.svelte'
     import { servoSpeedLimit, servoSupplyVolts, walkJointSpeedCap } from '$lib/servo-speed'
     import { connectionFeatures } from '$lib/stores/featureFlags'
 
@@ -103,6 +104,10 @@
             {#await import('./CalibrationModel.svelte') then { default: CalibrationModel }}
                 <CalibrationModel model={servoSettings.model} {centers} {jointId} {pwm} />
             {/await}
+        {:else}
+            <div class="bg-base-200 rounded-xl">
+                <HostedOnly what="The 3D model" />
+            </div>
         {/if}
     {:else}
         <div role="alert" class="alert alert-warning alert-soft">

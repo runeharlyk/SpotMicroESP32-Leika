@@ -5,7 +5,7 @@ import yertle from '../fixtures/animation-trace-SPOTMICRO_YERTLE.json'
 import { kinConfig, type Variant } from '../../src/lib/simulation/firmware/kin-config'
 import { Player, poseToAngles, type Pose } from '../../src/lib/animation/player'
 import { froundAnimation } from '../../src/lib/animation/model'
-import { Animation } from '../../src/lib/platform_shared/animation'
+import { Animation } from '../../src/lib/platform_shared/json/animation'
 
 // The traces come from the firmware's own anim::Player compiled on the host
 // (esp32/test/host/export_animation_traces.py); regenerate them when the animation code changes.

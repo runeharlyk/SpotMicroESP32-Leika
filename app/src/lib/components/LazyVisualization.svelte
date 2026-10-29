@@ -1,5 +1,6 @@
 <script lang="ts">
     import { HAS_3D_VIEW } from '$lib/build-flags'
+    import HostedOnly from './HostedOnly.svelte'
 
     interface Props {
         defaultColor?: string | null
@@ -15,7 +16,5 @@
         <Visualization {...props} />
     {/await}
 {:else}
-    <div class="flex h-full w-full items-center justify-center p-4 text-center text-sm opacity-60">
-        The 3D view is part of the web app, not the controller built into the robot.
-    </div>
+    <HostedOnly what="The 3D view" />
 {/if}

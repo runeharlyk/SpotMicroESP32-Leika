@@ -105,23 +105,11 @@ const protoFiles = ['filesystem.proto', 'message.proto', 'api.proto', 'myfeature
 files = [os.path.join(PROTOS, name) for name in ("filesystem.proto", "api.proto", "message.proto", "myfeature.proto")]
 ```
 
-### 7. Update socket.ts (for TypeScript - only if added to Message oneof)
+### 7. The app's tag maps (generated)
 
-If you added messages to the `Message` oneof, import the protoMetadata in `app/src/lib/stores/socket.ts`:
-
-```typescript
-import { protoMetadata as myfeatureProtoMetadata } from '$lib/platform_shared/myfeature'
-
-// Add to combinedReferences
-const combinedReferences: Record<string, MessageFns<unknown>> = {
-    ...protoMetadata.references,
-    ...filesystemProtoMetadata.references,
-    ...myfeatureProtoMetadata.references  // Add this
-}
-```
-
-A missing entry silently drops the type from the tag maps used by `socket.on` and `socket.emit`.
-`api.proto` has no entry because none of its types is a direct member of `Message`.
+`pnpm proto` writes `app/src/lib/platform_shared/message-fields.ts`, the key, tag and type of every `Message` member, from which `app/src/lib/stores/socket.ts` builds the maps used by `socket.on` and `socket.emit`; nothing is added by hand.
+The app's generated code has no JSON methods, to keep the robot-served app small.
+A file whose messages are read or written as JSON also goes in `jsonProtoFiles` in `app/scripts/compile_protos.js`, which gives it a JSON-only copy in `app/src/lib/platform_shared/json/`.
 
 ### 8. Add MessageTraits (for ESP32 - only if added to Message oneof)
 
