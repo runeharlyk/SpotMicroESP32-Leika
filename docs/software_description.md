@@ -17,7 +17,7 @@ The software runs these FreeRTOS tasks.
 | Task | Description | Priority | Core |
 | --- | --- | --- | --- |
 | Control task | Applies controller input, runs the motion state and inverse kinematics, writes the servos, records telemetry. Runs every 10 ms (100 Hz) | 5 | 1 |
-| Sensor task | Reads the IMU on every pass and the slower sensors when due. Paced by a 5 ms timer. Also runs bus work queued by the socket, such as an I2C scan or an IMU calibration | 4 | 1 |
+| Sensor task | Reads the IMU on every pass and the slower sensors when due. A pass starts right after each servo write and another 5 ms later, so its reads keep off the bus while the servos are written. Also runs bus work queued by the socket, such as an I2C scan or an IMU calibration | 4 | 1 |
 | Service task | Starts WiFi, the access point, mDNS, the camera and the web server, then loops every 100 ms: access point management, periodic broadcasts, telemetry batches | 2 | any |
 | HTTP server task | The ESP-IDF `esp_http_server` task: serves the web app, the camera stream and the WebSocket. Stack of 16 KiB | 5 | any |
 | DNS server task | Captive portal on the access point | 3 | any |
@@ -40,6 +40,7 @@ Each 10 ms tick of the control task (`SpotControlLoopEntry` in `esp32/src/main.c
 1. Runs `MotionService::update`: applies the inbox, then steps the active motion state, solves the inverse kinematics and applies the per-joint sign.
 1. On a mode change, activates or deactivates the servo board.
 1. Runs `ServoController::update`: limits each joint's speed, converts the angles to PWM and writes all channels to the PCA9685 in one I2C burst.
+1. Wakes the sensor task, and sets a timer that wakes it again 5 ms later.
 1. Records a telemetry tick, but only while a client is subscribed to the telemetry stream.
 1. Waits for the next tick. A tick that overran restarts the schedule instead of catching up.
 

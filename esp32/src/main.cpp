@@ -324,14 +324,33 @@ static std::function<void(const ReplyFiller &)> replyLater(const socket_message_
 
 // The robot cannot run without its service, control and sensor tasks, so a boot that cannot start one restarts rather
 // than run without it; a fresh update that does so is rolled back by the bootloader.
-static void startRequiredTask(TaskFunction_t entry, const char *name, UBaseType_t priority, BaseType_t core) {
-    if (xTaskCreatePinnedToCore(entry, name, 8192, nullptr, priority, nullptr, core) == pdPASS) return;
+static TaskHandle_t startRequiredTask(TaskFunction_t entry, const char *name, UBaseType_t priority, BaseType_t core) {
+    TaskHandle_t task;
+    if (xTaskCreatePinnedToCore(entry, name, 8192, nullptr, priority, &task, core) == pdPASS) return task;
     ESP_LOGE("main", "No memory to start the %s; restarting", name);
     abort();
 }
 
-// Sleeps the sensor task until its 5 ms pacing timer fires; called on the sensor task only.
-static void waitForSensorPace() { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); }
+/**
+ * The sensor task's passes share the I2C bus with the control task's servo write, so they are timed around it: one
+ * starts right after each write and one 5 ms later, which keeps the IMU at 200 Hz and leaves the bus free when the next
+ * write comes. Until the control loop runs, or while it stalls, a pass runs every 20 ms on its own.
+ */
+static TaskHandle_t sensorTask;
+static esp_timer_handle_t secondSensorPass;
+static constexpr int64_t SECOND_SENSOR_PASS_US = 5000;
+static constexpr TickType_t UNPACED_SENSOR_PASS = pdMS_TO_TICKS(20);
+
+// Called by the control task right after its servo write.
+static void startSensorPasses() {
+    xTaskNotifyGive(sensorTask);
+    // Still pending only when a tick follows an overrun straight away: the pass is then timed from this write instead.
+    esp_timer_stop(secondSensorPass);
+    esp_timer_start_once(secondSensorPass, SECOND_SENSOR_PASS_US);
+}
+
+// Sleeps the sensor task until its next pass; called on the sensor task only.
+static void waitForSensorPace() { ulTaskNotifyTake(pdTRUE, UNPACED_SENSOR_PASS); }
 
 // Runs bus work on the sensor task and replies from there, so the socket is not held up for its duration.
 static void replyFromSensorTask(const socket_message_CorrelationRequest &req, socket_message_CorrelationResponse &res,
@@ -997,15 +1016,8 @@ void setupEventSocket() {
 }
 
 // Sensors wait on conversions, resets and echoes for up to seconds; they run below the control loop, which only
-// copies out their latest readings. A 5 ms timer paces them.
+// copies out their latest readings. The servo writes pace them (startSensorPasses).
 void sensorLoopEntry(void *) {
-    static TaskHandle_t sensorTask = xTaskGetCurrentTaskHandle();
-    const esp_timer_create_args_t pace = {
-        .callback = [](void *) { xTaskNotifyGive(sensorTask); }, .arg = nullptr, .dispatch_method = ESP_TIMER_TASK,
-        .name = "sensor pace", .skip_unhandled_events = true};
-    esp_timer_handle_t timer;
-    ESP_ERROR_CHECK(esp_timer_create(&pace, &timer));
-    ESP_ERROR_CHECK(esp_timer_start_periodic(timer, 5000));
     peripherals.beginSensors();
     // Only the gyro at boot: the robot may be standing anywhere.
     if (peripherals.imuRateHz() && !peripherals.calibrateIMU(false, waitForSensorPace).still)
@@ -1035,7 +1047,11 @@ void SpotControlLoopEntry(void *) {
     // The servo board starts before the sensor task probes the IMU: started in either order at once, their start-ups
     // shared the bus and the IMU went undetected on about half the boots of one build on the Spot Pico (2026-10-29).
     servoController.begin();
-    startRequiredTask(sensorLoopEntry, "Sensor task", 4, 1);
+    const esp_timer_create_args_t pass = {
+        .callback = [](void *) { xTaskNotifyGive(sensorTask); }, .arg = nullptr, .dispatch_method = ESP_TIMER_TASK,
+        .name = "sensor pass", .skip_unhandled_events = true};
+    ESP_ERROR_CHECK(esp_timer_create(&pass, &secondSensorPass));
+    sensorTask = startRequiredTask(sensorLoopEntry, "Sensor task", 4, 1);
     motionService.begin();
     const char *sitError = nullptr;
     motionService.setSitClip(animationStore.load("sit", sitError));
@@ -1070,6 +1086,7 @@ void SpotControlLoopEntry(void *) {
         const int64_t computed = esp_timer_get_time();
         const ServoWrite write = servoController.update((tickStart - lastTickStart) / 1e6f);
         const int64_t written = esp_timer_get_time();
+        startSensorPasses();
         if (telemetry.recording()) recordTick({tickSeq, tickStart, lastTickStart, computed, written}, imu, write);
         tickSeq++;
         lastTickStart = tickStart;
