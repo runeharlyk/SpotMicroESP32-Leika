@@ -3,7 +3,7 @@
 #include <esp_log.h>
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
-#include <esp_heap_caps.h>
+#include <utils/psram.h>
 #include <nvs_flash.h>
 #include <wifi/wifi_idf.h>
 #include <functional>
@@ -56,9 +56,7 @@
 Websocket wsSocket {server, "/api/ws"};
 SerialLink serialLink;
 #if CONFIG_BT_NIMBLE_ENABLED
-// A link holds an encode buffer and a decoded message, 11 KB, and internal RAM is what Bluetooth runs short of.
-static NimbleLink &bleLink =
-    *new (heap_caps_malloc_prefer(sizeof(NimbleLink), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_INTERNAL)) NimbleLink();
+static NimbleLink bleLink;
 #endif
 
 // Every link a client can be on: each takes the same messages, and a stream goes to its subscribers on each.

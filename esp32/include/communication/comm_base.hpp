@@ -3,6 +3,7 @@
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <array>
 #include <cstdlib>
 #include <functional>
 #include <list>
@@ -12,6 +13,7 @@
 #include <type_traits>
 #include <communication/proto_helpers.h>
 #include <communication/topics.h>
+#include <utils/psram.h>
 
 class CommAdapterBase;
 
@@ -174,8 +176,8 @@ class CommAdapterBase {
             topic->snapshot(sink);
             if (!sink.delivered_) return markDirty(tag, cid, true);
         }
-        msg_.which_message = socket_message_Message_sub_notif_tag;
-        msg_.message.sub_notif.tag = tag;
+        msg_->which_message = socket_message_Message_sub_notif_tag;
+        msg_->message.sub_notif.tag = tag;
         sendSmall(cid, true);
     }
 
@@ -209,8 +211,8 @@ class CommAdapterBase {
 
     void sendPong(int cid) {
         ScopedLock lock(encode_mutex_);
-        msg_.which_message = socket_message_Message_pongmsg_tag;
-        msg_.message.pongmsg = socket_message_PongMsg_init_zero;
+        msg_->which_message = socket_message_Message_pongmsg_tag;
+        msg_->message.pongmsg = socket_message_PongMsg_init_zero;
         sendSmall(cid, false);
     }
 
@@ -242,16 +244,16 @@ class CommAdapterBase {
     template <typename T>
     bool encodeAndSend(const T& data, int clientId, bool asStream) {
         constexpr pb_size_t tag = MessageTraits<T>::tag;
-        msg_.which_message = tag;
-        MessageTraits<T>::assign(msg_, data);
+        msg_->which_message = tag;
+        MessageTraits<T>::assign(*msg_, data);
 
         size_t out_size = 0;
-        if (!pb_get_encoded_size(&out_size, socket_message_Message_fields, &msg_)) {
+        if (!pb_get_encoded_size(&out_size, socket_message_Message_fields, &*msg_)) {
             ESP_LOGE("ProtoComm", "Failed to size message (tag %d)", (int)tag);
             return false;
         }
-        uint8_t* buffer = pb_heap_enc_buf;
-        if (out_size > sizeof(pb_heap_enc_buf)) {
+        uint8_t* buffer = encodeBuffer_->data();
+        if (out_size > encodeBuffer_->size()) {
             buffer = (uint8_t*)malloc(out_size);
             if (!buffer) {
                 ESP_LOGE("ProtoComm", "No memory to encode message (tag %d, %u bytes)", (int)tag, (unsigned)out_size);
@@ -261,7 +263,7 @@ class CommAdapterBase {
 
         bool sent = false;
         pb_ostream_t stream = pb_ostream_from_buffer(buffer, out_size);
-        if (!pb_encode(&stream, socket_message_Message_fields, &msg_)) {
+        if (!pb_encode(&stream, socket_message_Message_fields, &*msg_)) {
             ESP_LOGE("ProtoComm", "Failed to encode message (tag %d): %s", (int)tag, PB_GET_ERROR(&stream));
         } else if (clientId < 0) {
             sent = sendToSubscribers(tag, buffer, stream.bytes_written);
@@ -271,7 +273,7 @@ class CommAdapterBase {
             sent = send(buffer, stream.bytes_written, clientId);
         }
 
-        if (buffer != pb_heap_enc_buf) free(buffer);
+        if (buffer != encodeBuffer_->data()) free(buffer);
         return sent;
     }
 
@@ -279,7 +281,7 @@ class CommAdapterBase {
     void sendSmall(int cid, bool asStream) {
         uint8_t bytes[16];
         pb_ostream_t stream = pb_ostream_from_buffer(bytes, sizeof(bytes));
-        if (!pb_encode(&stream, socket_message_Message_fields, &msg_)) return;
+        if (!pb_encode(&stream, socket_message_Message_fields, &*msg_)) return;
         if (asStream)
             sendStream(bytes, stream.bytes_written, cid);
         else
@@ -344,8 +346,10 @@ class CommAdapterBase {
     std::function<void(int32_t, int)> subscribedListener_;
     std::function<void(int)> heardListener_;
     std::function<void(int)> goneListener_;
-    socket_message_Message msg_ = socket_message_Message_init_zero;
-    uint8_t pb_heap_enc_buf[PROTO_BUFFER_SIZE];
+    // With the decoder's message, some 11 KB a link, in PSRAM where the board has it (utils/psram.h): only tasks touch
+    // them, and each transport copies what it sends (lwIP's socket, the serial frame, the BLE chunks).
+    InPsram<socket_message_Message> msg_;
+    InPsram<std::array<uint8_t, PROTO_BUFFER_SIZE>> encodeBuffer_;
     const Topic* topics_ = nullptr;
     size_t topicCount_ = 0;
 };
