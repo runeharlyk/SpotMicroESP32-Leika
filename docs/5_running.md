@@ -58,6 +58,9 @@ With no robot connected, the view defaults to the simulation.
 | Walk        | Walks; the left stick walks forward, back and sideways, the right stick turns (x) and pitches the body (y) |
 
 In Walk, the gait select chooses Trot, Crawl or Auto and the "Speed" slider sets the pace; the "Step height" slider is under "Adjustments".
+Under it are the selected gait's [gait settings](motion_system.md#gait-settings): stride, stand ratio and cadence, each with a "Default" that returns it to the variant's; Auto shows the trot's and the crawl's, as it walks both.
+On the robot a slider is written when it is let go, stored on the robot, and a refusal shows its reason; firmware without the gait settings shows none.
+While the controls drive the simulation, the sliders tune the simulated robot alone, from its variant's defaults, and nothing is stored.
 Standing, the panel plays a built-in clip at its default values on the robot the controls drive; the simulation plays it with the same player as the firmware, from where its legs are, and returns to the mode it came from.
 Keyboard: W, A, S and D move the left stick, and the left and right arrow keys move the right stick sideways.
 A gamepad works too: the face buttons set the mode (3 deactivates, 2 rests, 1 stands, 0 walks) and the d-pad up and down step the height.

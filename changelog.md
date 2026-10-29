@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - Adds gait settings stored on the robot: each gait's stride, stand ratio and cadence, served as a settings topic, written with a reason when refused, read and written by the Python client, and walked live, easing a change mid-walk; the app's simulation takes them too
+- Tunes each gait's stride, stand ratio and cadence from the controller's Adjustments, stored on the robot, or on the simulated robot alone while the controls drive the simulation
 - Adds setup over USB: the hosted app talks to the robot over the cable with the same requests as over WiFi, beside a live log console, and the web flasher hands over to it after an install
 - Adds firmware updates over the air from the app, from a chosen file or from the latest release
 - Adds a rollback to the previous firmware when a new one does not come up
