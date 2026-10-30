@@ -71,6 +71,9 @@ inline int64_t failureUs = 0;
 inline int64_t transferUs = 0;
 // Runs at the start of every transfer to a device, with the bus held: a test acts as another task meanwhile.
 inline std::function<void(uint8_t address)> duringTransfer;
+// Sees each register write or read a device acknowledges, before it takes effect: the bytes sent, the register first,
+// and whether it reads back. False loses it, as a glitch on the bus does: it fails and changes nothing.
+inline std::function<bool(uint8_t address, const std::vector<uint8_t> &sent, bool reads)> acknowledged;
 
 inline bool isLive(const void *handle) {
     std::lock_guard<std::mutex> lock(mutex);
@@ -87,6 +90,7 @@ inline void reset() {
     attempts.clear();
     failureUs = transferUs = 0;
     duringTransfer = nullptr;
+    acknowledged = nullptr;
     devicesAdded = staleUses = transfers = 0;
     deviceSpeedHz = 0;
 }
@@ -176,6 +180,7 @@ inline esp_err_t i2c_master_multi_buffer_transmit(i2c_master_dev_handle_t device
     esp_err_t result = fakeDeviceTransfer(device);
     // Only a live device is read: a freed one is what the bus tests catch, not something to touch.
     if (result != ESP_OK || bytes.empty()) return result;
+    if (fake_i2c::acknowledged && !fake_i2c::acknowledged(device->address, bytes, false)) return ESP_ERR_INVALID_STATE;
     std::lock_guard<std::mutex> lock(fake_i2c::mutex);
     auto &chip = fake_i2c::registers[device->address];
     const size_t first = fake_i2c::wordAddressed.count(device->address) ? bytes[0] * 2 : bytes[0];
@@ -187,6 +192,7 @@ inline esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, con
                                              size_t length, int) {
     esp_err_t result = fakeDeviceTransfer(device);
     if (result != ESP_OK) return result;
+    if (fake_i2c::acknowledged && !fake_i2c::acknowledged(device->address, {write[0]}, true)) return ESP_ERR_INVALID_STATE;
     std::lock_guard<std::mutex> lock(fake_i2c::mutex);
     auto &chip = fake_i2c::registers[device->address];
     const size_t first = fake_i2c::wordAddressed.count(device->address) ? write[0] * 2 : write[0];
