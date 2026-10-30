@@ -68,6 +68,7 @@ PROGRAMS = {
     "settings_topic_test.cpp": [*NANOPB, API_PROTO, MESSAGE_PROTO, FILESYSTEM_PROTO, ANIMATION_PROTO],
     "gait_settings_test.cpp": [*NANOPB, API_PROTO, MESSAGE_PROTO, FILESYSTEM_PROTO, ANIMATION_PROTO],
     "stall_tracker_test.cpp": [],
+    "host_watch_test.cpp": [],
     "serial_frame_test.cpp": [],
     "animation_test.cpp": [],
     "animation_codec_test.cpp": [*NANOPB, ANIMATION_PROTO],
