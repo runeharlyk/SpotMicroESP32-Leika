@@ -63,16 +63,15 @@ void SerialLink::listen() {
 void SerialLink::readTask(void *self) {
     auto *link = static_cast<SerialLink *>(self);
     uint8_t buffer[256];
-    [[maybe_unused]] bool usbHost = false;
+    [[maybe_unused]] HostWatch usbHost(HOST_GONE_MS);
     for (;;) {
         int n = uart_read_bytes(CONSOLE_UART, buffer, sizeof(buffer), pdMS_TO_TICKS(10));
         if (n > 0) link->_uartDecoder.feed(buffer, n);
 #if SOC_USB_SERIAL_JTAG_SUPPORTED
         if (usb_serial_jtag_is_driver_installed()) {
             // A host that is gone cannot unsubscribe; its streams would be encoded for nobody.
-            const bool host = usb_serial_jtag_is_connected();
-            if (usbHost && !host) link->dropUsbClient("the USB host is gone");
-            usbHost = host;
+            if (usbHost.gone(usb_serial_jtag_is_connected(), esp_timer_get_time() / 1000))
+                link->dropUsbClient("the USB host is gone");
             n = usb_serial_jtag_read_bytes(buffer, sizeof(buffer), pdMS_TO_TICKS(10));
             if (n > 0) link->_usbDecoder.feed(buffer, n);
         }

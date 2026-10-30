@@ -3,6 +3,7 @@
 #include <cstdarg>
 #include <communication/comm_base.hpp>
 #include <communication/serial_frame.h>
+#include <communication/host_watch.h>
 #include <communication/stall_tracker.h>
 
 /**
@@ -26,6 +27,8 @@ class SerialLink : public CommAdapterBase {
   private:
     // A USB host that has taken no stream frame for this long no longer reads the port: its subscriptions are dropped.
     static constexpr uint32_t STALL_LIMIT_MS = 10000;
+    // A USB host missing for this long has gone: its subscriptions are dropped.
+    static constexpr uint32_t HOST_GONE_MS = 1000;
 
     SemaphoreHandle_t _writeMutex;
     serial_frame::Decoder _uartDecoder;
