@@ -1,7 +1,7 @@
 #ifndef ServoController_h
 #define ServoController_h
 
-#include <peripherals/drivers/pca9685.h>
+#include <peripherals/servo_board.h>
 #include <peripherals/servo_output.h>
 #include <settings/servo_settings.h>
 #include <template/stateful_persistence.h>
@@ -33,7 +33,8 @@ class ServoController : public StatefulService<ServoSettings> {
     ServoController()
         : protoHandler(readWithModel(), ServoSettings_update, this, api_ServoSettings_fields),
           _persistence(readWithModel(), ServoSettings_update, this, SERVO_SETTINGS_FILE, api_ServoSettings_fields,
-                       api_ServoSettings_size, ServoSettings_defaults()) {}
+                       api_ServoSettings_size, ServoSettings_defaults()),
+          _board(PCA9685Driver::DEFAULT_ADDR, FACTORY_SERVO_OSCILLATOR_FREQUENCY, FACTORY_SERVO_PWM_FREQUENCY) {}
 
     /**
      * The variant's joint model, set from the control task, or before the tasks start; null while no variant is
@@ -43,10 +44,12 @@ class ServoController : public StatefulService<ServoSettings> {
 
     void begin() {
         _persistence.readFromFS();
-        _pca.begin(FACTORY_SERVO_OSCILLATOR_FREQUENCY, FACTORY_SERVO_PWM_FREQUENCY);
+        if (!_board.begin(esp_timer_get_time()))
+            ESP_LOGW("SERVO_CONTROLLER", "Servo board 0x%02X does not answer; it starts when it first does",
+                     _board.address());
     }
 
-    bool detected() const { return _pca.isInitialized(); }
+    bool detected() const { return _board.started(); }
 
     /** How fast the servos turn a joint at the supply the settings hold (deg/s); a new supply holds from the next tick. */
     float speedLimit() const {
@@ -63,21 +66,22 @@ class ServoController : public StatefulService<ServoSettings> {
 
     /**
      * Wakes the board with every channel off, then drives the joints' angles (ANGLE) or only the PWMs the servo page
-     * sets (PWM). An awake board takes the new state without waking again.
+     * sets (PWM). An awake board takes the new state without waking again. A board the all-off does not reach stays
+     * asleep until a later tick's write reaches it.
      */
     void activate(SERVO_CONTROL_STATE state = SERVO_CONTROL_STATE::ANGLE) {
         if (!_model.load()) return;
         control_state = state;
         if (is_active) return;
         is_active = true;
-        _pca.wakeup();
+        _board.wakeup(esp_timer_get_time());
     }
 
     void deactivate() {
         if (!is_active) return;
         is_active = false;
         control_state = SERVO_CONTROL_STATE::DEACTIVATED;
-        _pca.sleep();
+        _board.sleep();
     }
 
     /** Calibration: one PCA9685 channel, or every channel a joint uses for -1, to a raw PWM inside the servos' range. */
@@ -89,10 +93,10 @@ class ServoController : public StatefulService<ServoSettings> {
         control_state = SERVO_CONTROL_STATE::PWM;
         const uint16_t pwm = boundedPwm(static_cast<float>(requested));
         if (channel >= 0) {
-            _pca.setPWM(channel, 0, pwm);
+            _board.setPWM(channel, pwm);
         } else {
             read([&](const ServoSettings &settings) {
-                for (size_t i = 0; i < SERVO_COUNT; i++) _pca.setPWM(jointChannel(settings, i), 0, pwm);
+                for (size_t i = 0; i < SERVO_COUNT; i++) _board.setPWM(jointChannel(settings, i), pwm);
             });
         }
         ESP_LOGI("SERVO_CONTROLLER", "Setting channel %d to %d", channel, pwm);
@@ -117,9 +121,9 @@ class ServoController : public StatefulService<ServoSettings> {
 
     // Each joint moves toward its target no faster than the servos can at their supply, and its PWM goes to its
     // channel; channels no joint uses are written off.
-    bool calculatePWM(float dt, I2CBus::Timing *timing = nullptr) {
+    ServoWrite calculatePWM(float dt) {
         const JointModel *model = _model.load();
-        if (!model) return false;
+        if (!model) return {};
         uint32_t written = 0;
         read([&](const ServoSettings &settings) {
             const float maxStep = servoSpeedLimit(servoSupplyVolts(settings)) * std::clamp(dt, 0.0f, MAX_TICK_S);
@@ -132,27 +136,29 @@ class ServoController : public StatefulService<ServoSettings> {
                 written = std::max(written, channel + 1);
             }
         });
-        return _pca.setMultiplePWM(_channelPwm, written, timing) == 0;
+        ServoWrite write;
+        const ServoBoard::Write result =
+            _board.write(_channelPwm, static_cast<uint8_t>(written), esp_timer_get_time(), &write.bus);
+        noteRestart(result);
+        write.attempted = result != ServoBoard::Write::SKIPPED;
+        write.ok = result == ServoBoard::Write::OK || result == ServoBoard::Write::RESTARTED;
+        return write;
     }
 
     /**
-     * A board that stops answering costs every write the bus's timeout, longer than a tick: after a few failed writes
-     * in a row the controller only tries twice a second, and writes every tick again once the board answers. A
-     * skipped write is not ok.
+     * The tick's write, backed off while the board does not answer (WriteBackoff): a skipped write is not ok, and the
+     * joints stay where they were last written. On the servo page the tick writes nothing, but a wake or a start the
+     * board owes is still made.
      */
-    static constexpr uint32_t FAILURES_BEFORE_BACKOFF = 3;
-    static constexpr int64_t RETRY_INTERVAL_US = 500000;
-
     ServoWrite update(float dt) {
-        if (control_state != SERVO_CONTROL_STATE::ANGLE || !_model.load()) return {};
+        if (!_model.load()) return {};
         const int64_t now = esp_timer_get_time();
-        if (_failedWrites >= FAILURES_BEFORE_BACKOFF && now - _lastAttemptUs < RETRY_INTERVAL_US) return {};
-        _lastAttemptUs = now;
-        ServoWrite write {.attempted = true};
-        write.ok = calculatePWM(dt, &write.bus);
-        if (write.ok && _failedWrites > 0) restartBoardIfReset();
-        _failedWrites = write.ok ? 0 : _failedWrites + 1;
-        return write;
+        if (control_state == SERVO_CONTROL_STATE::PWM) {
+            noteRestart(_board.catchUp(now));
+            return {};
+        }
+        if (control_state != SERVO_CONTROL_STATE::ANGLE || !_board.due(now)) return {};
+        return calculatePWM(dt);
     }
 
     const float *outputAngles() const { return angles; }
@@ -190,24 +196,23 @@ class ServoController : public StatefulService<ServoSettings> {
         _worstPast = 0;
     }
 
+    // A board that answered at its power-on settings, having lost power or had none at boot, was started on the way.
+    void noteRestart(ServoBoard::Write write) {
+        if (write == ServoBoard::Write::RESTARTED)
+            ESP_LOGW("SERVO_CONTROLLER", "Servo board 0x%02X answered at its power-on settings; started it",
+                     _board.address());
+    }
+
     std::function<void(const ServoSettings &, ServoSettings &)> readWithModel() {
         return [this](const ServoSettings &settings, ServoSettings &proto) {
             ServoSettings_read(settings, proto, _model.load());
         };
     }
 
-    // A board that answers again after failed writes may have lost power: then it answers asleep, at its default
-    // frequency and without auto-increment, so the write that reached it landed in one register.
-    void restartBoardIfReset() {
-        if (_pca.configured()) return;
-        _pca.begin(FACTORY_SERVO_OSCILLATOR_FREQUENCY, FACTORY_SERVO_PWM_FREQUENCY);
-        if (is_active) _pca.wakeup();
-    }
-
     std::atomic<const JointModel *> _model {nullptr};
     FSPersistencePB<ServoSettings> _persistence;
 
-    PCA9685Driver _pca;
+    ServoBoard _board;
 
     SERVO_CONTROL_STATE control_state = SERVO_CONTROL_STATE::DEACTIVATED;
 
@@ -221,8 +226,6 @@ class ServoController : public StatefulService<ServoSettings> {
     float _worstPast = 0;
     size_t _worstJoint = 0;
     float _worstAngle = 0;
-    uint32_t _failedWrites = 0;
-    int64_t _lastAttemptUs = 0;
 };
 
 #endif

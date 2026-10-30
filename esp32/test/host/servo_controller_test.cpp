@@ -1,6 +1,9 @@
 // Host test of ServoController's channel routing against the register-serving I2C fake.
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <functional>
+#include <vector>
 #include <peripherals/servo_controller.h>
 
 namespace FileSystem {
@@ -57,7 +60,7 @@ static void eachJointsAngleReachesItsChannel() {
     I2CBus::instance().begin(21, 22);
     static ServoController controller;
     wireReversed(controller);
-    CHECK(controller.calculatePWM(0.01f));
+    CHECK(controller.calculatePWM(0.01f).ok);
     for (size_t joint = 0; joint < 12; joint++) CHECK(offCount(REVERSED[joint]) == controller.outputPwm()[joint]);
     for (uint32_t channel = 0; channel < 4; channel++) CHECK(fullyOff(channel));
     I2CBus::instance().end();
@@ -76,10 +79,10 @@ static void theJointsMoveNoFasterThanTheServos() {
     const float stance[3] = {20, -40, 60};
     for (int i = 0; i < 12; i++) targets[i] = stance[i % 3] * JOINT_DIRECTION[i];
     controller.setAngles(targets);
-    CHECK(controller.calculatePWM(0.01f));
+    CHECK(controller.calculatePWM(0.01f).ok);
     for (int i = 0; i < 12; i++) CHECK(std::fabs(std::fabs(controller.outputAngles()[i] - start[i]) - 7.2f) < 1e-3f);
     std::copy(controller.outputAngles(), controller.outputAngles() + 12, start);
-    CHECK(controller.calculatePWM(1.0f));
+    CHECK(controller.calculatePWM(1.0f).ok);
     for (int i = 0; i < 12; i++)
         CHECK(std::fabs(controller.outputAngles()[i] - start[i]) <= SERVO_MAX_SPEED_DEG_S * ServoController::MAX_TICK_S + 1e-3f);
     I2CBus::instance().end();
@@ -102,7 +105,7 @@ static void aSavedSupplySlowsTheJointsAtOnce() {
     const float stance[3] = {20, -40, 60};
     for (int i = 0; i < 12; i++) targets[i] = stance[i % 3] * JOINT_DIRECTION[i];
     controller.setAngles(targets);
-    CHECK(controller.calculatePWM(0.01f));
+    CHECK(controller.calculatePWM(0.01f).ok);
     const float step = servoSpeedLimit(4.8f) * 0.01f;
     CHECK(step < 4.5f);
     for (int i = 0; i < 12; i++) CHECK(std::fabs(std::fabs(controller.outputAngles()[i] - start[i]) - step) < 1e-3f);
@@ -189,10 +192,10 @@ static void aSwitchedJointModelIsUsedAndReported() {
     I2CBus::instance().begin(21, 22);
     static ServoController controller;
     wireReversed(controller);  // also the Leika's joint model
-    CHECK(controller.calculatePWM(0.01f));
+    CHECK(controller.calculatePWM(0.01f).ok);
     const uint16_t leikaKnee = controller.outputPwm()[2];
     controller.useJointModel(&JOINT_MODEL_SPOTMICRO_ESP32_MINI);
-    CHECK(controller.calculatePWM(0.01f));
+    CHECK(controller.calculatePWM(0.01f).ok);
     CHECK(controller.outputPwm()[2] != leikaKnee);
     ServoSettings reply = api_ServoSettings_init_zero;
     controller.protoHandler.read(reply);
@@ -233,31 +236,6 @@ static void aBoardThatStopsAnsweringIsTriedTwiceASecond() {
     while (!tick(controller).ok && ticksUntilOk < 100) ticksUntilOk++;
     CHECK(ticksUntilOk <= 50);
     for (int i = 0; i < 10; i++) CHECK(tick(controller).ok);
-    I2CBus::instance().end();
-}
-
-// A board that lost power answers again asleep, at its power-on frequency and without auto-increment: it is started
-// and woken again, and the next tick's write reaches every channel.
-static void aBoardThatLostPowerIsStartedAgain() {
-    fake_i2c::reset();
-    I2CBus::instance().begin(21, 22);
-    static ServoController controller;
-    wireReversed(controller);
-    controller.activate();
-    CHECK(tick(controller).ok);
-    fake_i2c::absent = {0x40};
-    for (int i = 0; i < 3; i++) CHECK(!tick(controller).ok);
-    auto &chip = fake_i2c::registers[0x40];
-    chip = {};
-    chip[0x00] = 0x11;
-    chip[0xFE] = 0x1E;
-    fake_i2c::absent.clear();
-    while (!tick(controller).ok && fake_timer::nowUs < 100000000) {}
-    CHECK(!asleep());
-    CHECK(chip[0x00] & 0x20);
-    CHECK(chip[0xFE] == 131);
-    CHECK(tick(controller).ok);
-    for (size_t joint = 0; joint < 12; joint++) CHECK(offCount(REVERSED[joint]) == controller.outputPwm()[joint]);
     I2CBus::instance().end();
 }
 
@@ -313,11 +291,242 @@ static void aWriteReportsItsBurstsTimeOnTheBus() {
     I2CBus::instance().end();
 }
 
+// The PCA9685 at 0x40 as its outputs see it, fed every register write that lands on it: without auto-increment a burst
+// lands in its first register alone, a write to ALL_LED_OFF_H loads every channel's LEDn_OFF_H, and a chip that wakes
+// restarts each channel with the pulse its registers hold then.
+struct Pca9685Outputs {
+    std::array<uint8_t, 256> chip {};
+    std::array<uint16_t, 16> wokeWith {};  // the pulses of the last wake
+    int sleeps = 0;
+    int allOffs = 0;
+
+    // The power-on registers, in the model and the fake alike: asleep with all-call, no auto-increment, the default
+    // prescale (200 Hz at 27 MHz) and every channel fully off.
+    void powerOn() {
+        chip = {};
+        chip[0x00] = 0x11;
+        chip[0xFE] = 0x1E;
+        for (int channel = 0; channel < 16; channel++) chip[0x09 + 4 * channel] = 0x10;
+        fake_i2c::registers[0x40] = chip;
+    }
+
+    void land(const std::vector<uint8_t> &sent) {
+        const bool autoIncrement = chip[0x00] & 0x20;
+        for (size_t i = 1; i < sent.size(); i++)
+            store(static_cast<uint8_t>(autoIncrement ? sent[0] + i - 1 : sent[0]), sent[i]);
+    }
+
+    void store(uint8_t reg, uint8_t value) {
+        if (reg == 0xFD) {
+            allOffs++;
+            for (int channel = 0; channel < 16; channel++) chip[0x09 + 4 * channel] = value;
+        }
+        if (reg == 0x00) {
+            const bool wasAsleep = chip[0x00] & 0x10, sleepsNow = value & 0x10;
+            if (wasAsleep && !sleepsNow) wokeWith = pulses();
+            if (!wasAsleep && sleepsNow) sleeps++;
+        }
+        chip[reg] = value;
+    }
+
+    // Each channel's off count, 0 while it is held fully off.
+    std::array<uint16_t, 16> pulses() const {
+        std::array<uint16_t, 16> pulse {};
+        for (int channel = 0; channel < 16; channel++) {
+            const uint8_t high = chip[0x09 + 4 * channel];
+            pulse[channel] = high & 0x10 ? 0 : (high & 0x0F) << 8 | chip[0x08 + 4 * channel];
+        }
+        return pulse;
+    }
+
+    bool awake() const { return !(chip[0x00] & 0x10); }
+    uint8_t prescale() const { return chip[0xFE]; }
+    bool autoIncrement() const { return chip[0x00] & 0x20; }
+};
+
+static Pca9685Outputs outputs;
+
+// Every write that reaches the board lands in `outputs`; `lose` picks transfers a glitch on the bus loses instead.
+static void watchTheBoard(std::function<bool(const std::vector<uint8_t> &sent, bool reads)> lose = nullptr) {
+    fake_i2c::acknowledged = [lose](uint8_t, const std::vector<uint8_t> &sent, bool reads) {
+        if (lose && lose(sent, reads)) return false;
+        if (!reads) outputs.land(sent);
+        return true;
+    };
+}
+
+// The control task's start, with the servo supply on or off: the board's registers as at power-on, watched from then.
+static void boot(ServoController &controller, bool boardPowered) {
+    fake_i2c::reset();
+    I2CBus::instance().begin(21, 22);
+    outputs = {};
+    outputs.powerOn();
+    watchTheBoard();
+    if (!boardPowered) fake_i2c::absent = {0x40};
+    controller.begin();
+    wireReversed(controller);
+}
+
+static bool holdThePose(const std::array<uint16_t, 16> &pulses, const ServoController &controller) {
+    for (size_t joint = 0; joint < 12; joint++)
+        if (pulses[REVERSED[joint]] != controller.outputPwm()[joint]) return false;
+    return true;
+}
+
+static bool allOff(const std::array<uint16_t, 16> &pulses) {
+    for (uint16_t pulse : pulses)
+        if (pulse) return false;
+    return true;
+}
+
+// A board that lost power answers again asleep, at its power-on frequency and without auto-increment, so the write
+// that reached it landed in one register: it is started again, with the pose in its channels before it wakes.
+static void aBoardThatLostPowerIsStartedAgainWithThePose() {
+    static ServoController controller;
+    boot(controller, true);
+    controller.activate();
+    CHECK(tick(controller).ok);
+    fake_i2c::absent = {0x40};
+    for (int i = 0; i < 3; i++) CHECK(!tick(controller).ok);
+    outputs.powerOn();
+    fake_i2c::absent.clear();
+    while (!tick(controller).ok && fake_timer::nowUs < 100000000) {}
+    CHECK(outputs.awake());
+    CHECK(outputs.autoIncrement());
+    CHECK(outputs.prescale() == 131);
+    CHECK(holdThePose(outputs.wokeWith, controller));
+    CHECK(tick(controller).ok);
+    CHECK(holdThePose(outputs.pulses(), controller));
+    I2CBus::instance().end();
+}
+
+// The servo supply switched on after the ESP32 booted: the board, which did not answer at boot, is started when it
+// first answers, though no write to it ever failed, rather than driven at its power-on 200 Hz.
+static void aBoardWithoutPowerAtBootIsStartedWhenItFirstAnswers() {
+    static ServoController controller;
+    boot(controller, false);
+    CHECK(!controller.detected());
+    fake_i2c::absent.clear();
+    controller.activate();
+    CHECK(tick(controller).ok);
+    CHECK(outputs.awake());
+    CHECK(outputs.autoIncrement());
+    CHECK(outputs.prescale() == 131);
+    CHECK(holdThePose(outputs.pulses(), controller));
+    CHECK(controller.detected());
+    I2CBus::instance().end();
+}
+
+// The same on the servo page: a PWM set there reaches a started board.
+static void theServoPageStartsABoardWithoutPowerAtBoot() {
+    static ServoController controller;
+    boot(controller, false);
+    fake_i2c::absent.clear();
+    controller.activate(SERVO_CONTROL_STATE::PWM);
+    tick(controller);
+    controller.setServoPWM(REVERSED[2], 300);
+    CHECK(outputs.awake());
+    CHECK(outputs.autoIncrement());
+    CHECK(outputs.prescale() == 131);
+    CHECK(outputs.pulses()[REVERSED[2]] == 300);
+    I2CBus::instance().end();
+}
+
+// A board put to sleep holds its pose and restarts it as it wakes, so it wakes only after its all-off has reached it.
+static void anActivationWakesEveryChannelOff() {
+    static ServoController controller;
+    boot(controller, true);
+    controller.activate();
+    CHECK(tick(controller).ok);
+    CHECK(!allOff(outputs.pulses()));
+    controller.deactivate();
+    controller.activate();
+    CHECK(outputs.awake());
+    CHECK(allOff(outputs.wokeWith));
+    I2CBus::instance().end();
+}
+
+// An activation whose all-off a glitch on the bus loses leaves the board asleep, where waking it would drive every servo
+// back to the pose from before the deactivation; the tick that cannot wake it either reports a failed write, and the
+// next one wakes it with every channel off before its own pose.
+static void anActivationWhoseAllOffIsLostLeavesTheBoardAsleep() {
+    static ServoController controller;
+    boot(controller, true);
+    controller.activate();
+    CHECK(tick(controller).ok);
+    controller.deactivate();
+    int lost = 0;
+    watchTheBoard([&](const std::vector<uint8_t> &sent, bool reads) { return !reads && sent[0] == 0xFD && lost++ < 2; });
+    controller.activate();
+    CHECK(!outputs.awake());
+    const ServoWrite retried = tick(controller);
+    CHECK(retried.attempted && !retried.ok);
+    CHECK(!outputs.awake());
+    CHECK(tick(controller).ok);
+    CHECK(lost == 3);
+    CHECK(outputs.awake());
+    CHECK(allOff(outputs.wokeWith));
+    CHECK(holdThePose(outputs.pulses(), controller));
+    I2CBus::instance().end();
+}
+
+// The servo page's switch with its all-off lost: the board stays asleep, and a later tick wakes it limp.
+static void theServoPageWakesABoardWhoseAllOffWasLostLimp() {
+    static ServoController controller;
+    boot(controller, true);
+    controller.activate();
+    CHECK(tick(controller).ok);
+    controller.deactivate();
+    bool lost = false;
+    watchTheBoard([&](const std::vector<uint8_t> &sent, bool reads) {
+        if (reads || sent[0] != 0xFD || lost) return false;
+        return lost = true;
+    });
+    controller.activate(SERVO_CONTROL_STATE::PWM);
+    CHECK(lost);
+    CHECK(!outputs.awake());
+    tick(controller);
+    CHECK(outputs.awake());
+    CHECK(allOff(outputs.wokeWith));
+    I2CBus::instance().end();
+}
+
+// A loose connector: the board kept its power and registers. A glitch on the read that asks whether it lost power says
+// nothing either way, so the board is not started again, which would leave every servo limp for a tick.
+static void aBoardWhoseModeReadIsLostIsNotStartedAgain() {
+    static ServoController controller;
+    boot(controller, true);
+    controller.activate();
+    CHECK(tick(controller).ok);
+    fake_i2c::absent = {0x40};
+    for (int i = 0; i < 3; i++) CHECK(!tick(controller).ok);
+    fake_i2c::absent.clear();
+    const int sleeps = outputs.sleeps, allOffs = outputs.allOffs;
+    bool lost = false;
+    watchTheBoard([&](const std::vector<uint8_t> &sent, bool reads) {
+        if (!reads || sent[0] != 0x00 || lost) return false;
+        return lost = true;
+    });
+    while (!tick(controller).ok && fake_timer::nowUs < 100000000) {}
+    CHECK(lost);
+    CHECK(tick(controller).ok);
+    CHECK(outputs.sleeps == sleeps);
+    CHECK(outputs.allOffs == allOffs);
+    CHECK(holdThePose(outputs.pulses(), controller));
+    I2CBus::instance().end();
+}
+
 int main() {
     theServoPageWakesTheServosWithoutDrivingThem();
     aModeAfterTheServoPageDrivesTheServos();
     aBoardThatStopsAnsweringIsTriedTwiceASecond();
-    aBoardThatLostPowerIsStartedAgain();
+    aBoardThatLostPowerIsStartedAgainWithThePose();
+    aBoardWithoutPowerAtBootIsStartedWhenItFirstAnswers();
+    theServoPageStartsABoardWithoutPowerAtBoot();
+    anActivationWakesEveryChannelOff();
+    anActivationWhoseAllOffIsLostLeavesTheBoardAsleep();
+    theServoPageWakesABoardWhoseAllOffWasLostLimp();
+    aBoardWhoseModeReadIsLostIsNotStartedAgain();
     aWriteReportsItsBurstsTimeOnTheBus();
     aSwitchedJointModelIsUsedAndReported();
     withoutAVariantTheServosStayAsleep();
