@@ -37,17 +37,23 @@ class MotionState {
     // window or over it and the one before. On the floor it comes about half (the proportional term takes the other
     // half); a body that follows late overshoots after a step, which can leave a window with a tenth, and the one
     // before carries it. Otherwise the integral is held and bled back to zero, until the measured attitude moves by
-    // LEVEL_RESUME: when the robot is put down, or on the floor, when the bleed itself tilts the body.
+    // LEVEL_RESUME: when the robot is put down, or on the floor, when the bleed itself tilts the body. The deadband,
+    // the check and the resume judge the measured attitude low-passed over LEVEL_FILTER_S: the Pico's IMU roll
+    // varies by 0.22 degrees (one sigma) between samples standing, and as white noise at 100 Hz that alone passed for
+    // a body following: held still in the air at 5 degrees the integral ran on to 16. Filtered, it stops at 2 (over
+    // other noise, up to 4 in a minute, and 7 in three if the noise is correlated over a tenth of a second); the lag
+    // is a few ticks.
     static constexpr float LEVEL_WINDOW = 2.0f;     // degrees
     static constexpr float LEVEL_RESPONSE = 0.25f;  // of the integral's travel
     static constexpr float LEVEL_RESUME = 0.5f;     // degrees
     static constexpr float LEVEL_BLEED = 5.0f;      // degrees/s
+    static constexpr float LEVEL_FILTER_S = 0.05f;
 
     // One axis of the levelling: its integral, and what the response check watches of it.
     struct Levelling {
         float integral = 0;
         bool watching = false, held = false;
-        float held_at = 0;
+        float attitude = 0, held_at = 0;
         // The integral where the current window and the one before it began, and the measured attitude's extremes
         // since then.
         float window_from = 0, span_from = 0;
@@ -111,16 +117,18 @@ class MotionState {
     static float levelTarget(float target, float offset, Levelling& level, float limit, float dt) {
         const float error = target - offset;
         const float step = std::min(dt, MAX_INTEGRATION_DT);
-        if (!level.watching || (level.held && std::fabs(offset - level.held_at) >= LEVEL_RESUME))
-            level.watchFrom(offset);
+        if (!level.watching) level.attitude = offset;
+        level.attitude += (offset - level.attitude) * (1 - std::exp(-dt / LEVEL_FILTER_S));
+        if (!level.watching || (level.held && std::fabs(level.attitude - level.held_at) >= LEVEL_RESUME))
+            level.watchFrom(level.attitude);
         if (level.held) {
             const float bled = std::max(std::fabs(level.integral) - LEVEL_BLEED * step, 0.0f);
             level.integral = std::copysign(bled, level.integral);
         } else {
             const float raw = error + level.integral;
-            if (std::fabs(error) >= LEVEL_DEADBAND && !(std::fabs(raw) >= limit && raw * error > 0))
+            if (std::fabs(target - level.attitude) >= LEVEL_DEADBAND && !(std::fabs(raw) >= limit && raw * error > 0))
                 level.integral = clamp(level.integral + IMU_INTEGRAL_GAIN * error * step, -limit, limit);
-            level.watch(offset);
+            level.watch(level.attitude);
         }
         return clamp(error + level.integral, -limit, limit);
     }

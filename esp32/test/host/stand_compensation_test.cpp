@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <random>
 #include <utility>
 #include <motion_states/stand_state.h>
 
@@ -34,7 +35,8 @@ static constexpr float FEET_EASE = 0.5f;
 // measured on the Pico (a positive omega lowers the roll and a positive psi lowers the pitch) and in the simulation.
 // Lifted, as on a stand or in a hand, the legs no longer tilt the body: the IMU reads (roll, pitch) whatever they do.
 // A real body follows its legs late and short of the way (servo lag, compliance, the IMU's filter): `lag_s` and `share`
-// stand in for that, and the tilt is what the floor's body has reached of the attitude.
+// stand in for that, and the tilt is what the floor's body has reached of the attitude. `noise` (degrees, one sigma)
+// varies each sample independently.
 struct Slope {
     Stand stand;
     body_state_t body;
@@ -42,6 +44,9 @@ struct Slope {
     bool lifted = false;
     float lag_s = 0, share = 1;
     float tilt_omega = 0, tilt_psi = 0;
+    float noise = 0;
+    std::mt19937 random {1};
+    std::normal_distribution<float> gauss;
 
     Slope(float roll, float pitch) : roll(roll), pitch(pitch) {
         stand.configure(KIN_CONFIG_SPOTMICRO_ESP32_MINI);
@@ -57,7 +62,12 @@ struct Slope {
 
     void run(float seconds, float dt = DT) {
         for (int i = 0; i < static_cast<int>(seconds / dt + 0.5f); i++) {
-            stand.updateImuOffsets(imu());
+            ImuSample sample = imu();
+            if (noise > 0) {
+                sample.rpy[0] += noise * DEG * gauss(random);
+                sample.rpy[1] += noise * DEG * gauss(random);
+            }
+            stand.updateImuOffsets(sample);
             stand.step(body, dt);
             const float follow = lag_s > 0 ? 1 - std::exp(-dt / lag_s) : 1;
             tilt_omega += (share * body.omega - tilt_omega) * follow;
@@ -200,6 +210,22 @@ static void aLiftedRobotsLegsStopDrifting() {
     }
 }
 
+// The Pico's IMU roll varies by 0.22 degrees (one sigma) between samples standing (docs/kinematics.md). Held still in
+// the air at the firmware's 100 Hz, that variation alone must not pass for the body following the integral.
+static void aLiftedRobotsIMUNoiseDoesNotPassForTheBodyFollowing() {
+    for (const auto& [roll, pitch] : {std::pair {-1.0f, 0.3f}, std::pair {5.0f, -4.0f}}) {
+        Slope held(roll, pitch);
+        held.lifted = true;
+        held.noise = 0.22f;
+        float most = 0;
+        for (int i = 0; i < 6000; i++) {
+            held.run(0.01f, 0.01f);
+            most = std::max({most, std::fabs(held.stand.rollIntegral()), std::fabs(held.stand.pitchIntegral())});
+        }
+        CHECK(most < 4.5f);
+    }
+}
+
 // Lifted off a slope and held nose down, the integral that levelled the slope no longer moves the body: it is let go.
 static void aRobotLiftedOffASlopeBleedsItsIntegral() {
     Slope slope(0, 8);
@@ -316,6 +342,7 @@ int main() {
     theCompensationHoldsUntilTheTakeoverHasSettled();
     aTiltDuringTheRiseLeavesNothingBehind();
     aLiftedRobotsLegsStopDrifting();
+    aLiftedRobotsIMUNoiseDoesNotPassForTheBodyFollowing();
     aRobotLiftedOffASlopeBleedsItsIntegral();
     aRobotPutDownAfterBeingHeldLevelsLikeAFreshOne();
     anErrorInsideTheDeadbandDoesNotIntegrate();
