@@ -26,7 +26,69 @@ class MotionState {
     // is capped so a long gap between ticks cannot kick it.
     static constexpr float IMU_INTEGRAL_GAIN = 1.0f;  // 1/s
     static constexpr float MAX_INTEGRATION_DT = 0.05f;
-    float omega_integral = 0, psi_integral = 0;
+    // An error inside the deadband feeds the proportional term only: above the Pico's IMU mounting offset (the stand
+    // settled about 1 degree over on the floor, and a stand held off the floor read -1 degree of roll), so the
+    // integral neither cancels that offset nor runs on with it. The price is a residual of up to the deadband.
+    static constexpr float LEVEL_DEADBAND = 1.5f;  // degrees
+    // The integral moves only while the body follows it. Off the floor the legs cannot tilt the body: on a stand the
+    // integral ran on toward its limit at about 1 degree/s (the joints drifted 11 to 32 degrees in 20 s), and once
+    // put down took about as long to unwind. So after each LEVEL_WINDOW of the integral's travel, the measured
+    // attitude must have come back from its furthest point against that travel by LEVEL_RESPONSE of it, over that
+    // window or over it and the one before. On the floor it comes about half (the proportional term takes the other
+    // half); a body that follows late overshoots after a step, which can leave a window with a tenth, and the one
+    // before carries it. Otherwise the integral is held and bled back to zero, until the measured attitude moves by
+    // LEVEL_RESUME: when the robot is put down, or on the floor, when the bleed itself tilts the body.
+    static constexpr float LEVEL_WINDOW = 2.0f;     // degrees
+    static constexpr float LEVEL_RESPONSE = 0.25f;  // of the integral's travel
+    static constexpr float LEVEL_RESUME = 0.5f;     // degrees
+    static constexpr float LEVEL_BLEED = 5.0f;      // degrees/s
+
+    // One axis of the levelling: its integral, and what the response check watches of it.
+    struct Levelling {
+        float integral = 0;
+        bool watching = false, held = false;
+        float held_at = 0;
+        // The integral where the current window and the one before it began, and the measured attitude's extremes
+        // since then.
+        float window_from = 0, span_from = 0;
+        float window_low = 0, window_high = 0, span_low = 0, span_high = 0;
+
+        void watchFrom(float offset) {
+            watching = true;
+            held = false;
+            window_from = span_from = integral;
+            window_low = window_high = span_low = span_high = offset;
+        }
+
+        // How far the measured attitude has come back from its furthest point against the integral's travel.
+        static float rebound(float travel, float offset, float low, float high) {
+            return travel > 0 ? offset - low : high - offset;
+        }
+
+        void watch(float offset) {
+            window_low = std::min(window_low, offset);
+            window_high = std::max(window_high, offset);
+            span_low = std::min(span_low, offset);
+            span_high = std::max(span_high, offset);
+            const float window_travel = integral - window_from;
+            if (std::fabs(window_travel) < LEVEL_WINDOW) return;
+            const float span_travel = integral - span_from;
+            const bool follows =
+                rebound(window_travel, offset, window_low, window_high) >= LEVEL_RESPONSE * std::fabs(window_travel) ||
+                rebound(span_travel, offset, span_low, span_high) >= LEVEL_RESPONSE * std::fabs(span_travel);
+            if (!follows) {
+                held = true;
+                held_at = offset;
+                return;
+            }
+            span_from = window_from;
+            span_low = window_low;
+            span_high = window_high;
+            window_from = integral;
+            window_low = window_high = offset;
+        }
+    };
+    Levelling omega_levelling, psi_levelling;
 
     struct BodyDampers {
         CriticalDamper xm, ym, zm, phi, psi, omega;
@@ -44,13 +106,23 @@ class MotionState {
     }
 
     // The attitude that drives the measured one toward the commanded one, held to the limit. The integral stops
-    // while the output is clamped in the error's direction (anti-windup) and is itself held to the limit.
-    static float levelTarget(float target, float offset, float& integral, float limit, float dt) {
+    // inside the deadband and while the output is clamped in the error's direction (anti-windup), is itself held to
+    // the limit, and is held and bled while the body does not follow it.
+    static float levelTarget(float target, float offset, Levelling& level, float limit, float dt) {
         const float error = target - offset;
-        const float raw = error + integral;
-        if (!(std::fabs(raw) >= limit && raw * error > 0))
-            integral = clamp(integral + IMU_INTEGRAL_GAIN * error * std::min(dt, MAX_INTEGRATION_DT), -limit, limit);
-        return clamp(error + integral, -limit, limit);
+        const float step = std::min(dt, MAX_INTEGRATION_DT);
+        if (!level.watching || (level.held && std::fabs(offset - level.held_at) >= LEVEL_RESUME))
+            level.watchFrom(offset);
+        if (level.held) {
+            const float bled = std::max(std::fabs(level.integral) - LEVEL_BLEED * step, 0.0f);
+            level.integral = std::copysign(bled, level.integral);
+        } else {
+            const float raw = error + level.integral;
+            if (std::fabs(error) >= LEVEL_DEADBAND && !(std::fabs(raw) >= limit && raw * error > 0))
+                level.integral = clamp(level.integral + IMU_INTEGRAL_GAIN * error * step, -limit, limit);
+            level.watch(offset);
+        }
+        return clamp(error + level.integral, -limit, limit);
     }
 
     void smoothToBody(body_state_t& body_state, float dt, const bool imuCompensate = false) {
@@ -59,10 +131,10 @@ class MotionState {
         follow(body_dampers.zm, body_state.zm, target_body_state.zm, dt);
         follow(body_dampers.phi, body_state.phi, target_body_state.phi, dt);
         const float target_psi =
-            imuCompensate ? levelTarget(target_body_state.psi, psi_offset, psi_integral, kin->max_pitch, dt)
+            imuCompensate ? levelTarget(target_body_state.psi, psi_offset, psi_levelling, kin->max_pitch, dt)
                           : clamp(target_body_state.psi, -kin->max_pitch, kin->max_pitch);
         const float target_omega =
-            imuCompensate ? levelTarget(target_body_state.omega, omega_offset, omega_integral, kin->max_roll, dt)
+            imuCompensate ? levelTarget(target_body_state.omega, omega_offset, omega_levelling, kin->max_roll, dt)
                           : clamp(target_body_state.omega, -kin->max_roll, kin->max_roll);
         follow(body_dampers.psi, body_state.psi, target_psi, dt);
         follow(body_dampers.omega, body_state.omega, target_omega, dt);
@@ -120,8 +192,8 @@ class MotionState {
     // last ran.
     virtual void resetSmoothing() {
         body_dampers = {};
-        omega_integral = 0;
-        psi_integral = 0;
+        omega_levelling = {};
+        psi_levelling = {};
         feet_captured = false;
         feet_eased_s = 0;
     }
