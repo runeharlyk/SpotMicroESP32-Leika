@@ -18,6 +18,13 @@ const SMOOTHING_OMEGA = CriticalDamper.omegaFor(0.333)
 // IMU_INTEGRAL_GAIN (1/s) and MAX_INTEGRATION_DT (s) of motion_states/state.h.
 const IMU_INTEGRAL_GAIN = 1
 const MAX_INTEGRATION_DT = 0.05
+// LEVEL_DEADBAND, LEVEL_WINDOW, LEVEL_RESUME (degrees), LEVEL_RESPONSE (of the integral's travel) and LEVEL_BLEED
+// (degrees/s) of motion_states/state.h.
+const LEVEL_DEADBAND = 1.5
+const LEVEL_WINDOW = 2
+const LEVEL_RESPONSE = 0.25
+const LEVEL_RESUME = 0.5
+const LEVEL_BLEED = 5
 // FEET_EASE_S of motion_states/state.h.
 const FEET_EASE_S = 0.5
 const clamp = (value: number, low: number, high: number) =>
@@ -28,13 +35,64 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const sameFeet = (a: number[][], b: number[][]) =>
     a.every((foot, i) => foot.every((v, j) => v === b[i][j]))
 
+/** Levelling (motion_states/state.h): one axis's integral, and what the response check watches of it. */
+class Levelling {
+    integral = 0
+    watching = false
+    held = false
+    heldAt = 0
+    windowFrom = 0
+    spanFrom = 0
+    windowLow = 0
+    windowHigh = 0
+    spanLow = 0
+    spanHigh = 0
+
+    watchFrom(offset: number) {
+        this.watching = true
+        this.held = false
+        this.windowFrom = this.spanFrom = this.integral
+        this.windowLow = this.windowHigh = this.spanLow = this.spanHigh = offset
+    }
+
+    private static rebound(travel: number, offset: number, low: number, high: number) {
+        return travel > 0 ? offset - low : high - offset
+    }
+
+    watch(offset: number) {
+        this.windowLow = Math.min(this.windowLow, offset)
+        this.windowHigh = Math.max(this.windowHigh, offset)
+        this.spanLow = Math.min(this.spanLow, offset)
+        this.spanHigh = Math.max(this.spanHigh, offset)
+        const windowTravel = this.integral - this.windowFrom
+        if (Math.abs(windowTravel) < LEVEL_WINDOW) return
+        const spanTravel = this.integral - this.spanFrom
+        const { rebound } = Levelling
+        const follows =
+            rebound(windowTravel, offset, this.windowLow, this.windowHigh) >=
+                LEVEL_RESPONSE * Math.abs(windowTravel) ||
+            rebound(spanTravel, offset, this.spanLow, this.spanHigh) >=
+                LEVEL_RESPONSE * Math.abs(spanTravel)
+        if (!follows) {
+            this.held = true
+            this.heldAt = offset
+            return
+        }
+        this.spanFrom = this.windowFrom
+        this.spanLow = this.windowLow
+        this.spanHigh = this.windowHigh
+        this.windowFrom = this.integral
+        this.windowLow = this.windowHigh = offset
+    }
+}
+
 /** MotionState (motion_states/state.h). */
 export abstract class MotionState {
     protected target: BodyState
     protected omegaOffset = 0
     protected psiOffset = 0
-    protected omegaIntegral = 0
-    protected psiIntegral = 0
+    protected omegaLevelling = new Levelling()
+    protected psiLevelling = new Levelling()
     protected bodyDampers = MotionState.bodyDampers()
     private feetFrom: number[][] = []
     private feetEasedS = 0
@@ -54,8 +112,8 @@ export abstract class MotionState {
 
     resetSmoothing() {
         this.bodyDampers = MotionState.bodyDampers()
-        this.omegaIntegral = 0
-        this.psiIntegral = 0
+        this.omegaLevelling = new Levelling()
+        this.psiLevelling = new Levelling()
         this.feetCaptured = false
         this.feetEasedS = 0
     }
@@ -75,23 +133,33 @@ export abstract class MotionState {
     handleCommand() {}
     abstract step(body: BodyState, dt: number): void
 
-    /** levelTarget (motion_states/state.h): [attitude target, new integral], with anti-windup. */
+    /** levelTarget (motion_states/state.h): the attitude target; steps `level`. */
     private static levelTarget(
         target: number,
         offset: number,
-        integral: number,
+        level: Levelling,
         limit: number,
         dt: number
-    ): [number, number] {
+    ) {
         const error = target - offset
-        const raw = error + integral
-        if (!(Math.abs(raw) >= limit && raw * error > 0))
-            integral = clamp(
-                integral + IMU_INTEGRAL_GAIN * error * Math.min(dt, MAX_INTEGRATION_DT),
-                -limit,
-                limit
-            )
-        return [clamp(error + integral, -limit, limit), integral]
+        const step = Math.min(dt, MAX_INTEGRATION_DT)
+        if (!level.watching || (level.held && Math.abs(offset - level.heldAt) >= LEVEL_RESUME))
+            level.watchFrom(offset)
+        if (level.held) {
+            level.integral =
+                Math.sign(level.integral) *
+                Math.max(Math.abs(level.integral) - LEVEL_BLEED * step, 0)
+        } else {
+            const raw = error + level.integral
+            if (Math.abs(error) >= LEVEL_DEADBAND && !(Math.abs(raw) >= limit && raw * error > 0))
+                level.integral = clamp(
+                    level.integral + IMU_INTEGRAL_GAIN * error * step,
+                    -limit,
+                    limit
+                )
+            level.watch(offset)
+        }
+        return clamp(error + level.integral, -limit, limit)
     }
 
     protected smoothToBody(body: BodyState, dt: number, imuCompensate = false) {
@@ -102,24 +170,14 @@ export abstract class MotionState {
         body.zm = follow(dampers.zm, body.zm, this.target.zm, dt)
         body.phi = follow(dampers.phi, body.phi, this.target.phi, dt)
         const { maxPitch, maxRoll } = this.cfg
-        let targetPsi = clamp(this.target.psi, -maxPitch, maxPitch)
-        let targetOmega = clamp(this.target.omega, -maxRoll, maxRoll)
-        if (imuCompensate) {
-            ;[targetPsi, this.psiIntegral] = levelTarget(
-                this.target.psi,
-                this.psiOffset,
-                this.psiIntegral,
-                maxPitch,
-                dt
-            )
-            ;[targetOmega, this.omegaIntegral] = levelTarget(
-                this.target.omega,
-                this.omegaOffset,
-                this.omegaIntegral,
-                maxRoll,
-                dt
-            )
-        }
+        const targetPsi =
+            imuCompensate ?
+                levelTarget(this.target.psi, this.psiOffset, this.psiLevelling, maxPitch, dt)
+            :   clamp(this.target.psi, -maxPitch, maxPitch)
+        const targetOmega =
+            imuCompensate ?
+                levelTarget(this.target.omega, this.omegaOffset, this.omegaLevelling, maxRoll, dt)
+            :   clamp(this.target.omega, -maxRoll, maxRoll)
         body.psi = follow(dampers.psi, body.psi, targetPsi, dt)
         body.omega = follow(dampers.omega, body.omega, targetOmega, dt)
     }
