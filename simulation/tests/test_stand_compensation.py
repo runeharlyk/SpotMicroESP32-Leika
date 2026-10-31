@@ -8,8 +8,7 @@ from src.robot import stand_compensation
 from src.robot.firmware_gait import BodyState
 from src.robot.stand_compensation import (
     FEET_EASE_S,
-    MAX_PITCH_DEG,
-    MAX_ROLL_DEG,
+    LEVEL_DEADBAND,
     CriticalDamper,
     StandCompensation,
     SMOOTHING_OMEGA,
@@ -17,6 +16,7 @@ from src.robot.stand_compensation import (
     imu_roll_pitch,
 )
 from src.sim.mj_runtime import CONTROL_DT, SpotPicoSim
+from src.sim.lifted_stand import lift_then_put_down
 from src.sim.rise_stand import LAGGING_LEG, rise_to_stand, settle_time
 from src.sim.slope_stand import LEFT_UP, NOSE_DOWN, stand_on_slope
 
@@ -47,8 +47,15 @@ def test_a_tilt_is_answered_with_the_reversed_offsets_like_the_firmware_host_tes
     assert psi > 1 and abs(omega) < 1e-6
 
 
-def test_a_tilt_that_does_not_go_away_winds_the_answer_up_to_the_limits_and_no_further():
-    assert settle(-5 * DEG, 5 * DEG, ticks=3000) == pytest.approx((-MAX_ROLL_DEG, MAX_PITCH_DEG), abs=1e-3)
+def test_a_tilt_the_body_does_not_follow_is_answered_by_the_proportional_term_alone():
+    """Held off the floor the legs cannot tilt the body: the integral stops two degrees in and bleeds back, where it
+    ran on to the limits (MotionState::LEVEL_WINDOW, like the firmware host test)."""
+    compensation, most = StandCompensation(), 0.0
+    for _ in range(3000):
+        attitude = compensation.step(-5 * DEG, 5 * DEG, CONTROL_DT, True)
+        most = max(most, abs(compensation.omega_levelling.integral), abs(compensation.psi_levelling.integral))
+    assert attitude == pytest.approx((-5, 5), abs=1e-3)
+    assert most < 2.1
 
 
 def test_the_compensation_holds_until_the_takeover_has_settled_like_the_firmware_host_test():
@@ -56,17 +63,18 @@ def test_the_compensation_holds_until_the_takeover_has_settled_like_the_firmware
     for _ in range(round(FEET_EASE_S / CONTROL_DT)):
         attitude = compensation.step(6 * DEG, 8 * DEG, CONTROL_DT, True)
     assert attitude == (0, 0)
-    assert compensation.omega_integral == compensation.psi_integral == 0
+    assert compensation.omega_levelling.integral == compensation.psi_levelling.integral == 0
     for _ in range(50):
         attitude = compensation.step(6 * DEG, 8 * DEG, CONTROL_DT, True)
     assert min(attitude) > 1
 
 
 def test_a_state_taking_over_starts_without_the_last_ones_integral():
+    """Stopped before the response check holds the integral, which the body here never follows."""
     compensation = StandCompensation()
-    for _ in range(300):
+    for _ in range(80):
         compensation.step(5 * DEG, 5 * DEG, CONTROL_DT, True)
-    assert compensation.psi_integral > 1
+    assert compensation.psi_levelling.integral > 1
     compensation.reset()
     for _ in range(100):
         attitude = compensation.step(0, 0, CONTROL_DT, True)
@@ -114,10 +122,11 @@ def test_on_a_slope_the_proportional_term_alone_levels_the_body_halfway(axis, co
 
 
 @pytest.mark.parametrize("axis, column", [(NOSE_DOWN, 1), (LEFT_UP, 0)])
-def test_on_a_slope_the_integral_action_levels_the_body_fully_without_overshoot(axis, column):
+def test_on_a_slope_the_integral_action_levels_the_body_to_the_deadband_without_overshoot(axis, column):
+    """Measured: within 1.5 degrees 1.9 s after the compensation starts, 1.45 degrees after 10 s."""
     tilt = stand_on_slope(axis, 8, True, seconds=10)[:, column]
-    assert abs(tilt[400]) < 1.0
-    assert abs(tilt[-100:]).max() < 0.1
+    assert abs(tilt[250:]).max() < LEVEL_DEADBAND
+    assert abs(tilt[-100:]).max() > LEVEL_DEADBAND - 0.1
     assert tilt.min() > -0.1
 
 
@@ -139,14 +148,14 @@ def test_holding_the_compensation_through_the_rise_leaves_no_tilt_to_unwind():
     """Levelling from the first tick integrates the rise's own tilt and takes seconds to give it back; held, the body
     settles about as soon as the leg catches up. The price: the rise's peak tilt is the uncompensated one.
 
-    Measured: uncompensated, the body settles in 1.09 s; held in 1.23 s, and 0.13 degrees off level after 4 s; unheld in
-    2.86 s, 0.36 degrees off."""
+    Measured: uncompensated, the body settles in 1.09 s; held in 1.21 s, and 0.36 degrees off level after 4 s; unheld
+    it never comes within 0.5 degrees, as the deadband keeps the 1.1 degrees its integral took from the rise."""
     off = rise_to_stand(False, servo_speed_deg_s=LAGGING_LEG)
     unheld = rise_to_stand(True, servo_speed_deg_s=LAGGING_LEG, hold_s=0)
     held = rise_to_stand(True, servo_speed_deg_s=LAGGING_LEG)
     assert np.abs(off[:, 1:]).max() > 3
     assert settle_time(held) < settle_time(off) + 0.25 < 2.0 < settle_time(unheld)
-    assert np.abs(held[-100:, 1:]).max() < 0.2 < np.abs(unheld[-100:, 1:]).max()
+    assert np.abs(held[-100:, 1:]).max() < 0.4 < np.abs(unheld[-100:, 1:]).max()
     assert np.abs(held[:, 1:]).max() <= np.abs(off[:, 1:]).max() + 0.05
 
 
@@ -155,6 +164,18 @@ def test_a_rise_on_a_slope_is_still_levelled_without_overshoot(axis, column):
     half = math.radians(8) / 2
     floor = [math.cos(half), *(math.sin(half) * np.array(axis))]
     tilt = rise_to_stand(True, seconds=6, floor_quat=floor)[:, column]
-    assert abs(tilt[400]) < 1.0
-    assert abs(tilt[-1]) < 0.3
+    assert abs(tilt[400:]).max() < LEVEL_DEADBAND
     assert tilt.min() > -0.1
+
+
+@pytest.mark.parametrize("axis, held_deg", [(NOSE_DOWN, 1), (NOSE_DOWN, 5), (LEFT_UP, -5)])
+def test_held_in_the_air_the_legs_settle_and_put_down_the_robot_stands_level_at_once(axis, held_deg):
+    """As on the Pico on a stand (2026-10-30): the legs cannot tilt the body, and the integral ran on to its limit.
+
+    Measured: held 20 s, the joints keep still for the last 10 s, and 1 s after the drop the body is within 0.4
+    degrees of level. Before the guard, held at 1 degree the joints drifted 35 degrees in those 10 s, and put down the
+    body was 3 to 4.4 degrees off 1 s later and took 6 s to come within 0.35."""
+    ticks = lift_then_put_down(axis, held_deg, held_s=20, down_s=2)
+    held, down = ticks[:2000], ticks[2000:]
+    assert np.degrees(np.ptp(held[1000:, 3:], axis=0)).max() < 0.01
+    assert np.hypot(down[100:, 1], down[100:, 2]).max() < 0.5

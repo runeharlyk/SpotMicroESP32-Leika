@@ -2,7 +2,8 @@
 
 In STAND the firmware turns the body against the tilt the IMU measures: the roll and pitch offsets are the IMU's
 REP-103 angles with their signs reversed, subtracted from the commanded attitude, plus the integral of that error
-(anti-windup, cleared when a state takes over), clamped to the variant's roll and pitch limits and followed through
+(stopped inside a deadband, anti-windup, held and bled while the body does not follow it, cleared when a state takes
+over), clamped to the variant's roll and pitch limits and followed through
 the same critically damped smoothing as every other body target. It holds until the takeover has settled (the feet's
 ease, FEET_EASE_S), so it does not chase the tilt the rise from REST causes. In every other mode, and while it holds,
 the attitude follows the commanded one (zero here) through the same smoothing.
@@ -34,6 +35,13 @@ SMOOTHING_OMEGA = 4.744 / 0.333
 # MotionState::IMU_INTEGRAL_GAIN (1/s) and MAX_INTEGRATION_DT (s).
 IMU_INTEGRAL_GAIN = 1.0
 MAX_INTEGRATION_DT = 0.05
+# MotionState::LEVEL_DEADBAND, LEVEL_WINDOW, LEVEL_RESUME (degrees), LEVEL_RESPONSE (of the integral's travel) and
+# LEVEL_BLEED (degrees/s).
+LEVEL_DEADBAND = 1.5
+LEVEL_WINDOW = 2.0
+LEVEL_RESPONSE = 0.25
+LEVEL_RESUME = 0.5
+LEVEL_BLEED = 5.0
 # MotionState::FEET_EASE_S: the stand's compensation holds until a takeover has eased the feet in.
 FEET_EASE_S = 0.5
 
@@ -73,13 +81,64 @@ def firmware_rotation(omega_deg: float, phi_deg: float, psi_deg: float) -> np.nd
     return rx @ ry @ rz
 
 
-def level_target(target: float, offset: float, integral: float, limit: float, dt: float) -> tuple[float, float]:
-    """MotionState::levelTarget: (attitude target, new integral) for a commanded angle and its measured offset."""
+class Levelling:
+    """MotionState::Levelling: one axis's integral, and what the response check watches of it."""
+
+    def __init__(self):
+        self.integral = 0.0
+        self.watching = False
+        self.held = False
+        self.held_at = 0.0
+        self.window_from = self.span_from = 0.0
+        self.window_low = self.window_high = self.span_low = self.span_high = 0.0
+
+    def watch_from(self, offset: float) -> None:
+        self.watching = True
+        self.held = False
+        self.window_from = self.span_from = self.integral
+        self.window_low = self.window_high = self.span_low = self.span_high = offset
+
+    @staticmethod
+    def rebound(travel: float, offset: float, low: float, high: float) -> float:
+        return offset - low if travel > 0 else high - offset
+
+    def watch(self, offset: float) -> None:
+        self.window_low = min(self.window_low, offset)
+        self.window_high = max(self.window_high, offset)
+        self.span_low = min(self.span_low, offset)
+        self.span_high = max(self.span_high, offset)
+        window_travel = self.integral - self.window_from
+        if abs(window_travel) < LEVEL_WINDOW:
+            return
+        span_travel = self.integral - self.span_from
+        follows = (self.rebound(window_travel, offset, self.window_low, self.window_high)
+                   >= LEVEL_RESPONSE * abs(window_travel)
+                   or self.rebound(span_travel, offset, self.span_low, self.span_high)
+                   >= LEVEL_RESPONSE * abs(span_travel))
+        if not follows:
+            self.held = True
+            self.held_at = offset
+            return
+        self.span_from = self.window_from
+        self.span_low, self.span_high = self.window_low, self.window_high
+        self.window_from = self.integral
+        self.window_low = self.window_high = offset
+
+
+def level_target(target: float, offset: float, level: Levelling, limit: float, dt: float) -> float:
+    """MotionState::levelTarget: the attitude target for a commanded angle and its measured offset; steps `level`."""
     error = target - offset
-    raw = error + integral
-    if not (abs(raw) >= limit and raw * error > 0):
-        integral = min(max(integral + IMU_INTEGRAL_GAIN * error * min(dt, MAX_INTEGRATION_DT), -limit), limit)
-    return min(max(error + integral, -limit), limit), integral
+    step = min(dt, MAX_INTEGRATION_DT)
+    if not level.watching or (level.held and abs(offset - level.held_at) >= LEVEL_RESUME):
+        level.watch_from(offset)
+    if level.held:
+        level.integral = math.copysign(max(abs(level.integral) - LEVEL_BLEED * step, 0.0), level.integral)
+    else:
+        raw = error + level.integral
+        if abs(error) >= LEVEL_DEADBAND and not (abs(raw) >= limit and raw * error > 0):
+            level.integral = min(max(level.integral + IMU_INTEGRAL_GAIN * error * step, -limit), limit)
+        level.watch(offset)
+    return min(max(error + level.integral, -limit), limit)
 
 
 def apply_firmware_attitude(body: BodyState, omega_deg: float, psi_deg: float,
@@ -111,17 +170,15 @@ class StandCompensation:
         its hold again. The attitude carries over."""
         self._omega_damper = CriticalDamper()
         self._psi_damper = CriticalDamper()
-        self.omega_integral = 0.0
-        self.psi_integral = 0.0
+        self.omega_levelling = Levelling()
+        self.psi_levelling = Levelling()
         self.since_takeover_s = 0.0
 
     def step(self, roll: float, pitch: float, dt: float, compensate: bool) -> tuple[float, float]:
         """One control tick from the IMU's REP-103 roll and pitch (rad); returns (omega, psi) in degrees."""
         if compensate and self.since_takeover_s >= self.hold_s:
-            target_psi, self.psi_integral = level_target(0.0, -math.degrees(pitch), self.psi_integral,
-                                                         MAX_PITCH_DEG, dt)
-            target_omega, self.omega_integral = level_target(0.0, -math.degrees(roll), self.omega_integral,
-                                                             MAX_ROLL_DEG, dt)
+            target_psi = level_target(0.0, -math.degrees(pitch), self.psi_levelling, MAX_PITCH_DEG, dt)
+            target_omega = level_target(0.0, -math.degrees(roll), self.omega_levelling, MAX_ROLL_DEG, dt)
         else:
             target_psi = target_omega = 0.0
         self.psi = self._psi_damper.step(self.psi, target_psi, dt, SMOOTHING_OMEGA)

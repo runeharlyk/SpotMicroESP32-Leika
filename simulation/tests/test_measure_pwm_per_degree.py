@@ -103,7 +103,8 @@ def test_the_measurement_refuses_a_sloping_floor_the_stand_has_levelled_the_body
     slope = Rotation.from_euler("y", 4.0, degrees=True).as_quat(scalar_first=True)  # the model's +y is rearward
     robot, backend = standing(2.28, floor_quat=slope)
     robot.sleep(4.0)
-    assert abs(robot.state().roll) < 1.0  # the stand levelled it, so the IMU alone cannot tell
+    # The stand levelled it to within its deadband, under the slope check's limit, so the IMU alone cannot tell.
+    assert abs(robot.state().roll) < measurement.MAX_FLOOR_SLOPE_DEG
     with pytest.raises(measurement.Refused, match="slopes"):
         measurement.measure(robot, VARIANT)
     assert backend._held_pwm is None
