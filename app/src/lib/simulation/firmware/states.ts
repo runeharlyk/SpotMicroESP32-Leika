@@ -18,13 +18,14 @@ const SMOOTHING_OMEGA = CriticalDamper.omegaFor(0.333)
 // IMU_INTEGRAL_GAIN (1/s) and MAX_INTEGRATION_DT (s) of motion_states/state.h.
 const IMU_INTEGRAL_GAIN = 1
 const MAX_INTEGRATION_DT = 0.05
-// LEVEL_DEADBAND, LEVEL_WINDOW, LEVEL_RESUME (degrees), LEVEL_RESPONSE (of the integral's travel) and LEVEL_BLEED
-// (degrees/s) of motion_states/state.h.
+// LEVEL_DEADBAND, LEVEL_WINDOW, LEVEL_RESUME (degrees), LEVEL_RESPONSE (of the integral's travel), LEVEL_BLEED
+// (degrees/s) and LEVEL_FILTER_S (s) of motion_states/state.h.
 const LEVEL_DEADBAND = 1.5
 const LEVEL_WINDOW = 2
 const LEVEL_RESPONSE = 0.25
 const LEVEL_RESUME = 0.5
 const LEVEL_BLEED = 5
+const LEVEL_FILTER_S = 0.05
 // FEET_EASE_S of motion_states/state.h.
 const FEET_EASE_S = 0.5
 const clamp = (value: number, low: number, high: number) =>
@@ -40,6 +41,7 @@ class Levelling {
     integral = 0
     watching = false
     held = false
+    attitude = 0
     heldAt = 0
     windowFrom = 0
     spanFrom = 0
@@ -143,21 +145,29 @@ export abstract class MotionState {
     ) {
         const error = target - offset
         const step = Math.min(dt, MAX_INTEGRATION_DT)
-        if (!level.watching || (level.held && Math.abs(offset - level.heldAt) >= LEVEL_RESUME))
-            level.watchFrom(offset)
+        if (!level.watching) level.attitude = offset
+        level.attitude += (offset - level.attitude) * (1 - Math.exp(-dt / LEVEL_FILTER_S))
+        if (
+            !level.watching ||
+            (level.held && Math.abs(level.attitude - level.heldAt) >= LEVEL_RESUME)
+        )
+            level.watchFrom(level.attitude)
         if (level.held) {
             level.integral =
                 Math.sign(level.integral) *
                 Math.max(Math.abs(level.integral) - LEVEL_BLEED * step, 0)
         } else {
             const raw = error + level.integral
-            if (Math.abs(error) >= LEVEL_DEADBAND && !(Math.abs(raw) >= limit && raw * error > 0))
+            if (
+                Math.abs(target - level.attitude) >= LEVEL_DEADBAND &&
+                !(Math.abs(raw) >= limit && raw * error > 0)
+            )
                 level.integral = clamp(
                     level.integral + IMU_INTEGRAL_GAIN * error * step,
                     -limit,
                     limit
                 )
-            level.watch(offset)
+            level.watch(level.attitude)
         }
         return clamp(error + level.integral, -limit, limit)
     }

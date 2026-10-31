@@ -123,7 +123,7 @@ def test_on_a_slope_the_proportional_term_alone_levels_the_body_halfway(axis, co
 
 @pytest.mark.parametrize("axis, column", [(NOSE_DOWN, 1), (LEFT_UP, 0)])
 def test_on_a_slope_the_integral_action_levels_the_body_to_the_deadband_without_overshoot(axis, column):
-    """Measured: within 1.5 degrees 1.9 s after the compensation starts, 1.45 degrees after 10 s."""
+    """Measured: within 1.5 degrees 1.9 s after the compensation starts, 1.4 degrees after 10 s."""
     tilt = stand_on_slope(axis, 8, True, seconds=10)[:, column]
     assert abs(tilt[250:]).max() < LEVEL_DEADBAND
     assert abs(tilt[-100:]).max() > LEVEL_DEADBAND - 0.1
@@ -148,7 +148,7 @@ def test_holding_the_compensation_through_the_rise_leaves_no_tilt_to_unwind():
     """Levelling from the first tick integrates the rise's own tilt and takes seconds to give it back; held, the body
     settles about as soon as the leg catches up. The price: the rise's peak tilt is the uncompensated one.
 
-    Measured: uncompensated, the body settles in 1.09 s; held in 1.21 s, and 0.36 degrees off level after 4 s; unheld
+    Measured: uncompensated, the body settles in 1.09 s; held in 1.22 s, and 0.4 degrees off level after 4 s; unheld
     it never comes within 0.5 degrees, as the deadband keeps the 1.1 degrees its integral took from the rise."""
     off = rise_to_stand(False, servo_speed_deg_s=LAGGING_LEG)
     unheld = rise_to_stand(True, servo_speed_deg_s=LAGGING_LEG, hold_s=0)

@@ -21,7 +21,7 @@ class MotionState {
 
     // The IMU compensation's integral action: the proportional term alone, at gain 1, leaves half the attitude error
     // (on a slope the body settled at -slope / 2, and a commanded tilt came out halved). Slow next to the smoothing,
-    // so the loop stays damped: in the simulation an 8 degree slope is levelled to within the deadband below (1.45
+    // so the loop stays damped: in the simulation an 8 degree slope is levelled to within the deadband below (1.4
     // degrees) 1.9 s after the compensation starts, without overshoot, where a gain of 20/s overshoots (not yet tried
     // on the robot). The step is capped so a long gap between ticks cannot kick it.
     static constexpr float IMU_INTEGRAL_GAIN = 1.0f;  // 1/s

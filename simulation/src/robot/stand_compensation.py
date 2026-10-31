@@ -35,13 +35,14 @@ SMOOTHING_OMEGA = 4.744 / 0.333
 # MotionState::IMU_INTEGRAL_GAIN (1/s) and MAX_INTEGRATION_DT (s).
 IMU_INTEGRAL_GAIN = 1.0
 MAX_INTEGRATION_DT = 0.05
-# MotionState::LEVEL_DEADBAND, LEVEL_WINDOW, LEVEL_RESUME (degrees), LEVEL_RESPONSE (of the integral's travel) and
-# LEVEL_BLEED (degrees/s).
+# MotionState::LEVEL_DEADBAND, LEVEL_WINDOW, LEVEL_RESUME (degrees), LEVEL_RESPONSE (of the integral's travel),
+# LEVEL_BLEED (degrees/s) and LEVEL_FILTER_S (s).
 LEVEL_DEADBAND = 1.5
 LEVEL_WINDOW = 2.0
 LEVEL_RESPONSE = 0.25
 LEVEL_RESUME = 0.5
 LEVEL_BLEED = 5.0
+LEVEL_FILTER_S = 0.05
 # MotionState::FEET_EASE_S: the stand's compensation holds until a takeover has eased the feet in.
 FEET_EASE_S = 0.5
 
@@ -88,7 +89,7 @@ class Levelling:
         self.integral = 0.0
         self.watching = False
         self.held = False
-        self.held_at = 0.0
+        self.attitude = self.held_at = 0.0
         self.window_from = self.span_from = 0.0
         self.window_low = self.window_high = self.span_low = self.span_high = 0.0
 
@@ -129,15 +130,18 @@ def level_target(target: float, offset: float, level: Levelling, limit: float, d
     """MotionState::levelTarget: the attitude target for a commanded angle and its measured offset; steps `level`."""
     error = target - offset
     step = min(dt, MAX_INTEGRATION_DT)
-    if not level.watching or (level.held and abs(offset - level.held_at) >= LEVEL_RESUME):
-        level.watch_from(offset)
+    if not level.watching:
+        level.attitude = offset
+    level.attitude += (offset - level.attitude) * (1 - math.exp(-dt / LEVEL_FILTER_S))
+    if not level.watching or (level.held and abs(level.attitude - level.held_at) >= LEVEL_RESUME):
+        level.watch_from(level.attitude)
     if level.held:
         level.integral = math.copysign(max(abs(level.integral) - LEVEL_BLEED * step, 0.0), level.integral)
     else:
         raw = error + level.integral
-        if abs(error) >= LEVEL_DEADBAND and not (abs(raw) >= limit and raw * error > 0):
+        if abs(target - level.attitude) >= LEVEL_DEADBAND and not (abs(raw) >= limit and raw * error > 0):
             level.integral = min(max(level.integral + IMU_INTEGRAL_GAIN * error * step, -limit), limit)
-        level.watch(offset)
+        level.watch(level.attitude)
     return min(max(error + level.integral, -limit), limit)
 
 
