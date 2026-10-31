@@ -87,7 +87,7 @@ In STAND the sticks pose the body over its planted feet instead of walking it, i
 | right stick up, `ry > 0` | none | nose up |
 
 The lean and the twist turn the way the walk strafes and turns for the same stick.
-On an IMU that stays level, as in the tests, the stand's levelling winds its integral up to the pitch limit, so a held `ry` ends at 15 degrees whatever its size; the sign is the stick's.
+On an IMU that stays level, as in the tests, the body does not follow the stand's levelling, which holds its integral after 2 degrees and bleeds it back, so a held `ry` ends at its own tilt, `ry` x 15 degrees; the sign is the stick's.
 
 ## Odometry and goals
 
