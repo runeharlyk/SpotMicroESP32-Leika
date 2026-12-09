@@ -187,5 +187,5 @@ def test_the_printed_markers_read_back_as_the_courses_ids(tmp_path, course_file)
     detector = cv2.aruco.ArucoDetector(course.aruco_dictionary(), cv2.aruco.DetectorParameters())
     for path in ground_truth.write_markers(course, tmp_path):
         _, ids, _ = detector.detectMarkers(cv2.imread(str(path), cv2.IMREAD_GRAYSCALE))
-        assert ids is not None and path.stem.endswith(f"_{int(ids[0][0])}")
+        assert ids is not None and path.stem.endswith(f"_{int(ids.ravel()[0])}")
     assert len(list(tmp_path.glob("*.png"))) == 1 + len(course.floor_markers)
