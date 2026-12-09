@@ -50,8 +50,8 @@
         />
     {/if}
     {#if error}
-        <label class="label" for={id}
-            ><span class="label-text-alt text-error whitespace-normal">{error}</span></label
-        >
+        <label class="label" for={id}>
+            <span class="label-text-alt text-error whitespace-normal">{error}</span>
+        </label>
     {/if}
 </div>

@@ -55,14 +55,18 @@
                 role="tab"
                 class="tab"
                 class:tab-active={view === 'library'}
-                onclick={() => (view = 'library')}>Library</button
+                onclick={() => (view = 'library')}
             >
+                Library
+            </button>
             <button
                 role="tab"
                 class="tab"
                 class:tab-active={view === 'editor'}
-                onclick={() => (view = 'editor')}>Editor</button
+                onclick={() => (view = 'editor')}
             >
+                Editor
+            </button>
         </div>
         {#if problem}
             <div class="alert alert-error" role="alert">{problem}</div>

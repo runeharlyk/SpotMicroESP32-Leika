@@ -100,9 +100,9 @@
                 {#each counts as [key, label] (key)}
                     <tr><td>{label}</td><td class="text-right" colspan="2">{stats[key]}</td></tr>
                 {/each}
-                <tr class="opacity-70"
-                    ><td>ms</td><td class="text-right">p50</td><td class="text-right">p99</td></tr
-                >
+                <tr class="opacity-70">
+                    <td>ms</td><td class="text-right">p50</td><td class="text-right">p99</td>
+                </tr>
                 {#each timings as [key, label] (key)}
                     {#if stats[`${key}_ms_p50`] !== undefined}
                         <tr>

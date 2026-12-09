@@ -114,8 +114,10 @@
                         <button
                             class="btn btn-outline btn-primary"
                             onclick={handleSave}
-                            disabled={form.saving}>Save</button
+                            disabled={form.saving}
                         >
+                            Save
+                        </button>
                     {/if}
                     {#if form.changedOnRobot}
                         <p class="text-warning text-sm" data-testid="changed-on-robot">
