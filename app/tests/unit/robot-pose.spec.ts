@@ -26,7 +26,7 @@ const read = (file: string) => readFileSync(file, 'utf8')
 
 const parseUrdf = (xml: string) => {
     const loader = new URDFLoader()
-    loader.loadMeshCb = (_path, _manager, done) => done(null as unknown as Object3D)
+    loader.loadMeshCb = (_path, _manager, _material, done) => done(null as unknown as Object3D)
     return loader.parse(xml)
 }
 

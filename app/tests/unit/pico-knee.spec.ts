@@ -33,7 +33,7 @@ const pico = path.resolve(__dirname, '../../../simulation/src/resources/spot_pic
 function picoModel(): URDFRobot {
     const read = (file: string) => readFileSync(path.join(pico, file), 'utf8')
     const loader = new URDFLoader()
-    loader.loadMeshCb = (_path, _manager, done) => done(null as unknown as Object3D)
+    loader.loadMeshCb = (_path, _manager, _material, done) => done(null as unknown as Object3D)
     return loader.parse(picoUrdfForApp(read('spot_pico.urdf'), read('scene.xml')))
 }
 
