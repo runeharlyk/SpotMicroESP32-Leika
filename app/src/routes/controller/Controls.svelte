@@ -31,8 +31,8 @@
 
     type SliderKey = 'speed' | 'height' | 's1'
 
-    let left: nipplejs.JoystickManager
-    let right: nipplejs.JoystickManager
+    let left: ReturnType<typeof nipplejs.create>
+    let right: ReturnType<typeof nipplejs.create>
     let adjustmentsOpen = $state(false)
     let leftActive = $state(false)
     let rightActive = $state(false)
@@ -85,12 +85,12 @@
 
         left.on('start', () => (leftActive = true))
         right.on('start', () => (rightActive = true))
-        left.on('move', (_, data) => handleJoyMove('left', shapeStick(data.vector)))
+        left.on('move', ({ data }) => handleJoyMove('left', shapeStick(data.vector)))
         left.on('end', () => {
             leftActive = false
             handleJoyMove('left', { x: 0, y: 0 })
         })
-        right.on('move', (_, data) => handleJoyMove('right', shapeStick(data.vector)))
+        right.on('move', ({ data }) => handleJoyMove('right', shapeStick(data.vector)))
         right.on('end', () => {
             rightActive = false
             handleJoyMove('right', { x: 0, y: 0 })
