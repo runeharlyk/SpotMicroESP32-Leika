@@ -6,17 +6,17 @@
  * forgets what waits: sent after a reconnect, it would move the robot with the past.
  */
 export class LatestFrames {
-    private readonly waiting = new Map<number, Uint8Array>()
+    private readonly waiting = new Map<number, Uint8Array<ArrayBuffer>>()
 
     constructor(
         private readonly link: {
             /** Whether a write is under way. */
             busy: () => boolean
-            write: (data: Uint8Array) => void
+            write: (data: Uint8Array<ArrayBuffer>) => void
         }
     ) {}
 
-    offer(kind: number, data: Uint8Array) {
+    offer(kind: number, data: Uint8Array<ArrayBuffer>) {
         this.waiting.set(kind, data)
         this.drained()
     }
