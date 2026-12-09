@@ -63,7 +63,7 @@ vi.mock('$lib/utilities/model-utilities', () => ({
 const PORT = 9412
 const TELEMETRY_BATCH_TAG = 271
 
-describe.sequential('3D view telemetry', () => {
+describe('3D view telemetry', { concurrent: false }, () => {
     let wss: WebSocketServer
     let robot: WebSocket
     const seen: string[] = []

@@ -20,7 +20,7 @@ const robot = (message: Message) => {
     }
 }
 
-describe.sequential('socket over USB serial', () => {
+describe('socket over USB serial', { concurrent: false }, () => {
     afterEach(() => vi.unstubAllGlobals())
 
     it('answers requests over the port once the robot speaks', async () => {

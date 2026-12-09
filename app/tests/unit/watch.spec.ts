@@ -20,7 +20,7 @@ const record = <T>(store: Readable<Watched<T>>) => {
     return { seen, stop, now: () => seen[seen.length - 1] }
 }
 
-describe.sequential('watch', () => {
+describe('watch', { concurrent: false }, () => {
     let robot: TopicRobot
     let socket: ReturnType<typeof createWebSocket>
 

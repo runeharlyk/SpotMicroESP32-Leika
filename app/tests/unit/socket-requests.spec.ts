@@ -5,7 +5,7 @@ import { CorrelationResponse, Message } from '../../src/lib/platform_shared/mess
 import { ServoSettings } from '../../src/lib/platform_shared/api'
 
 // Requests against a real WebSocket server playing a robot that never answers them.
-describe.sequential('socket requests', () => {
+describe('socket requests', { concurrent: false }, () => {
     let wss: WebSocketServer | undefined
     let port = 9300
 

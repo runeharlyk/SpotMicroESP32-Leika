@@ -20,7 +20,7 @@ function createEncodedMessage(messageType: 'imu' | 'rssi' | 'mode', data: unknow
     return Message.encode(wsMessage).finish()
 }
 
-describe.sequential('WebSocket Integration Tests', () => {
+describe('WebSocket Integration Tests', { concurrent: false }, () => {
     let wss: WebSocketServer
     let TEST_PORT = 8765
 
