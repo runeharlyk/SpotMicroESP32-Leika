@@ -264,6 +264,10 @@ def test_firmware_without_the_settings_topics_connects_and_is_too_old_to_read_th
 
 # A robot keeps streaming to a serial port the client closed until its buffer stays full for seconds.
 def test_closing_ends_the_telemetry_subscription(robot, fake):
+    # connect() reads the stored servo settings through a subscription it ends without waiting for the robot to
+    # hear the end, which would otherwise land among the messages the close sends.
+    stored_servo_settings = pb.Message.DESCRIPTOR.fields_by_name["stored_servo_settings"].number
+    _eventually(lambda: stored_servo_settings not in fake.subscribed)
     before = len(fake.received)
     robot.close()
     _eventually(lambda: "unsub_notif" in fake.kinds()[before:])

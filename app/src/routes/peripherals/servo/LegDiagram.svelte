@@ -68,12 +68,12 @@
             <span class="text-sm">
                 {LEG_NAMES[selected.leg]}
                 {JOINT_NAMES[selected.joint].toLowerCase()}:
-                <span class="font-mono font-bold text-primary"
-                    >{servoAngleFromPwm(model, jointId, centers[jointId], pwm).toFixed(1)}°</span
-                >
-                <span class="opacity-70"
-                    >(reference {referenceAngle(model, jointId).toFixed(1)}°)</span
-                >
+                <span class="font-mono font-bold text-primary">
+                    {servoAngleFromPwm(model, jointId, centers[jointId], pwm).toFixed(1)}°
+                </span>
+                <span class="opacity-70">
+                    (reference {referenceAngle(model, jointId).toFixed(1)}°)
+                </span>
             </span>
         {:else}
             <span class="text-sm opacity-70">All joints follow the PWM</span>

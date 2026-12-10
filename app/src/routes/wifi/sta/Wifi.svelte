@@ -267,15 +267,15 @@
                     class="btn btn-primary text-primary-content btn-md absolute -top-14 right-16"
                     onclick={() => roomForAnother() && openEditor(WifiNetwork.create())}
                 >
-                    <Add class="h-6 w-6" /></button
-                >
+                    <Add class="h-6 w-6" />
+                </button>
                 <button
                     aria-label="Scan for networks"
                     class="btn btn-primary text-primary-content btn-md absolute -top-14 right-0"
                     onclick={() => roomForAnother() && scanForNetworks()}
                 >
-                    <Scan class="h-6 w-6" /></button
-                >
+                    <Scan class="h-6 w-6" />
+                </button>
 
                 <div
                     class="overflow-x-auto space-y-1"
@@ -297,8 +297,8 @@
                                         class="btn btn-ghost btn-sm"
                                         onclick={() => openEditor(network, network)}
                                     >
-                                        <Edit class="h-6 w-6" /></button
-                                    >
+                                        <Edit class="h-6 w-6" />
+                                    </button>
                                     <button
                                         aria-label="Delete network"
                                         class="btn btn-ghost btn-sm"

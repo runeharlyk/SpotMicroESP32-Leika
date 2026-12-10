@@ -308,11 +308,11 @@
     <div class="mb-4">
         <div class="flex justify-between text-sm mb-1">
             <span>Uploading...</span>
-            <span
-                >{uploadProgress.percentage.toFixed(1)}% ({formatBytes(
+            <span>
+                {uploadProgress.percentage.toFixed(1)}% ({formatBytes(
                     uploadProgress.bytesTransferred
-                )} / {formatBytes(uploadProgress.totalBytes)})</span
-            >
+                )} / {formatBytes(uploadProgress.totalBytes)})
+            </span>
         </div>
         <progress
             class="progress progress-primary w-full"
@@ -326,11 +326,11 @@
     <div class="mb-4">
         <div class="flex justify-between text-sm mb-1">
             <span>Downloading...</span>
-            <span
-                >{downloadProgress.percentage.toFixed(1)}% ({formatBytes(
+            <span>
+                {downloadProgress.percentage.toFixed(1)}% ({formatBytes(
                     downloadProgress.bytesTransferred
-                )} / {formatBytes(downloadProgress.totalBytes)})</span
-            >
+                )} / {formatBytes(downloadProgress.totalBytes)})
+            </span>
         </div>
         <progress
             class="progress progress-primary w-full"
@@ -388,9 +388,9 @@
                     >
                         <FileIcon class="w-4 h-4 flex-shrink-0" />
                         <span class="text-sm truncate">{file.name}</span>
-                        <span class="text-xs opacity-60 ml-auto flex-shrink-0"
-                            >{formatBytes(file.size)}</span
-                        >
+                        <span class="text-xs opacity-60 ml-auto flex-shrink-0">
+                            {formatBytes(file.size)}
+                        </span>
                     </button>
                     <div
                         class="flex gap-1 pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex-shrink-0"
@@ -466,8 +466,7 @@
             {:else if isEditing}
                 <textarea
                     class="textarea textarea-bordered w-full h-[300px] sm:h-[500px] font-mono text-sm"
-                    bind:value={fileContent}
-                ></textarea>
+                    bind:value={fileContent}></textarea>
             {:else}
                 <pre
                     class="bg-base-200 p-4 rounded overflow-auto max-h-[300px] sm:max-h-[500px] text-sm">{fileContent}</pre>

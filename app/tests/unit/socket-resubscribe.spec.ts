@@ -5,7 +5,7 @@ import { AnimationStatus, Message } from '../../src/lib/platform_shared/message'
 
 // A page that unmounts drops its stream, and one that mounts again must get it back: the robot sends a
 // stream only to clients subscribed to it.
-describe.sequential('stream subscriptions', () => {
+describe('stream subscriptions', { concurrent: false }, () => {
     let wss: WebSocketServer | undefined
 
     afterEach(async () => {

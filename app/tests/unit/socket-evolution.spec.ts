@@ -6,7 +6,7 @@ import { IMUData, Message } from '../../src/lib/platform_shared/message'
 // A message kind this app does not know, as a newer firmware would send: field 999, a varint.
 const fromNewerFirmware = new Uint8Array([0xb8, 0x3e, 0x01])
 
-describe.sequential('a firmware newer than the app', () => {
+describe('a firmware newer than the app', { concurrent: false }, () => {
     let wss: WebSocketServer | undefined
 
     afterEach(async () => {

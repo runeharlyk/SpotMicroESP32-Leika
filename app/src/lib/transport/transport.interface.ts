@@ -23,7 +23,7 @@ export interface ITransport {
     connect: () => Promise<void>
     close: () => void
     isConnected: () => boolean
-    send: (data: Uint8Array) => void
+    send: (data: Uint8Array<ArrayBuffer>) => void
     /** Whether a write is under way, which a motion frame sent now would queue behind (LatestFrames). */
     busy: () => boolean
 }

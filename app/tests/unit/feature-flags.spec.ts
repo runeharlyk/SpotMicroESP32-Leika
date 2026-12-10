@@ -10,7 +10,7 @@ import {
 } from '../../src/lib/platform_shared/message'
 
 // What the app knows of a robot follows the robot the user chose, not the link to it.
-describe.sequential('the feature flags', () => {
+describe('the feature flags', { concurrent: false }, () => {
     const servers: WebSocketServer[] = []
     let port = 9400
 
