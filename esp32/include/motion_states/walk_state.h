@@ -484,7 +484,7 @@ class WalkState : public MotionState {
         target_gait_state.step_depth = kin->default_step_depth;
     }
 
-    static inline bool isZero(float num) { return std::fabs(num) < 0.001; }
+    static inline bool isZero(float num) { return std::fabs(num) < 0.001f; }
 
     static bool moving(const gait_state_t &gait) {
         return !isZero(gait.step_x) || !isZero(gait.step_z) || !isZero(gait.step_angle);
@@ -683,7 +683,7 @@ class WalkState : public MotionState {
         point[0] += step * std::cos(angle);
         point[2] += step * std::sin(angle);
         // Deepest mid-stance and level at both ends, along the stroke whatever its direction.
-        if (length != 0.0f) point[1] = -*depth * std::cos((M_PI * step) / (2.f * length));
+        if (length != 0.0f) point[1] = -*depth * std::cos((float)M_PI * step / (2.f * length));
     }
 
     static void bezierCurve(const float length, const float angle, const float *height, const float phase,

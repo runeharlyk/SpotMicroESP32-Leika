@@ -8,7 +8,7 @@ class StandState : public MotionState {
 
     virtual void begin() {
         target_body_state.xm = 0;
-        target_body_state.ym = kin->min_body_height + 0.5 * kin->body_height_range;
+        target_body_state.ym = kin->min_body_height + 0.5f * kin->body_height_range;
         target_body_state.zm = 0;
         target_body_state.omega = 0;
         target_body_state.phi = 0;

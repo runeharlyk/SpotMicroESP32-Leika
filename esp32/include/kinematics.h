@@ -1,6 +1,8 @@
 #ifndef Kinematics_h
 #define Kinematics_h
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <utils/math_utils.h>
 
@@ -41,10 +43,10 @@ struct KinConfig {
           max_body_shift_x(W / 3),
           max_body_shift_z(W / 3),
           max_leg_reach(femur + tibia - coxa_offset),
-          min_body_height(max_leg_reach * 0.45),
-          max_body_height(max_leg_reach * 0.9),
+          min_body_height(max_leg_reach * 0.45f),
+          max_body_height(max_leg_reach * 0.9f),
           body_height_range(max_body_height - min_body_height),
-          max_step_length(max_leg_reach * 0.8),
+          max_step_length(max_leg_reach * 0.8f),
           max_step_height(max_leg_reach / 2),
           default_body_height(min_body_height + body_height_range / 2),
           default_step_height(default_body_height / 2) {}
@@ -156,13 +158,13 @@ class Kinematics {
     // False when the foot is out of reach: the knee's cosine is clamped and the leg points at the foot instead.
     inline bool legIK(float x, float y, float z, float out[3]) {
         const float coxa = config.coxa, coxa_offset = config.coxa_offset, femur = config.femur, tibia = config.tibia;
-        float F = sqrt(fmax(0.0f, x * x + y * y - coxa * coxa));
+        float F = std::sqrt(std::max(0.0f, x * x + y * y - coxa * coxa));
         float G = F - coxa_offset;
-        float H = sqrt(G * G + z * z);
+        float H = std::sqrt(G * G + z * z);
 
         float theta1 = -atan2f(y, x) - atan2f(F, -coxa);
         float D = (H * H - femur * femur - tibia * tibia) / (2 * femur * tibia);
-        float theta3 = acosf(fmax(-1.0f, fmin(1.0f, D)));
+        float theta3 = acosf(std::clamp(D, -1.0f, 1.0f));
         float theta2 = atan2f(z, G) - atan2f(tibia * sinf(theta3), femur + tibia * cosf(theta3));
         out[0] = RAD_TO_DEG_F(theta1);
         out[1] = RAD_TO_DEG_F(theta2);
