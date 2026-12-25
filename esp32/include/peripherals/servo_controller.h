@@ -11,7 +11,9 @@
 #include <utils/math_utils.h>
 #include <platform_shared/api.pb.h>
 #include <esp_timer.h>
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <utility>
 
 #ifndef FACTORY_SERVO_PWM_FREQUENCY
@@ -50,6 +52,9 @@ class ServoController : public StatefulService<ServoSettings> {
 
     bool detected() const { return _pca.isInitialized(); }
 
+    /** Whether the servos are asleep, or none was asked to move for STILL_MS; for any task. */
+    bool still() const { return !is_active || nowMs() - _movedAtMs >= STILL_MS; }
+
     /** Whether limp servos are still being switched on one after another; for the control task. */
     bool startingUp() const { return _startUp.running(); }
 
@@ -75,6 +80,7 @@ class ServoController : public StatefulService<ServoSettings> {
         if (!_model.load()) return;
         control_state = state;
         _allPwm = 0;
+        _movedAtMs = nowMs();
         if (!is_active) {
             is_active = true;
             _limp = true;
@@ -102,6 +108,7 @@ class ServoController : public StatefulService<ServoSettings> {
         }
         control_state = SERVO_CONTROL_STATE::PWM;
         const uint16_t pwm = boundedPwm(static_cast<float>(requested));
+        _movedAtMs = nowMs();
         _allPwm = channel < 0 ? pwm : 0;
         if (channel >= 0) _pca.setPWM(channel, 0, pwm);
         ESP_LOGI("SERVO_CONTROLLER", "Setting channel %d to %d", channel, pwm);
@@ -151,6 +158,7 @@ class ServoController : public StatefulService<ServoSettings> {
                 written = std::max(written, channel + 1);
             }
         });
+        noteMovement();
         return _pca.setMultiplePWM(_channelPwm, written, timing) == 0;
     }
 
@@ -185,6 +193,20 @@ class ServoController : public StatefulService<ServoSettings> {
     StatefulProtoHandler<ServoSettings, ServoSettings> protoHandler;
 
   private:
+    static constexpr uint32_t STILL_MS = 1000;
+    static constexpr int STILL_COUNTS = 4; // a stand that levels itself moves its servos by a count or two
+
+    static uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+    // Against the PWMs the robot has been still at, not the last tick's, so a slow movement counts too.
+    void noteMovement() {
+        const bool moved = !std::equal(std::begin(_outputPwm), std::end(_outputPwm), std::begin(_stillPwm),
+                                       [](int output, int still) { return std::abs(output - still) <= STILL_COUNTS; });
+        if (!moved) return;
+        std::copy(std::begin(_outputPwm), std::end(_outputPwm), std::begin(_stillPwm));
+        _movedAtMs = nowMs();
+    }
+
     void startLimpServos() {
         if (std::exchange(_limp, false)) _startUp.begin();
     }
@@ -241,7 +263,9 @@ class ServoController : public StatefulService<ServoSettings> {
 
     SERVO_CONTROL_STATE control_state = SERVO_CONTROL_STATE::DEACTIVATED;
 
-    bool is_active {false};
+    std::atomic<bool> is_active {false};
+    std::atomic<uint32_t> _movedAtMs {0};
+    uint16_t _stillPwm[SERVO_COUNT] = {};
     // Every servo since the board woke, until they are first switched on together.
     bool _limp = false;
     ServosInTurn _startUp;

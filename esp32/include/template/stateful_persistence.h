@@ -1,5 +1,6 @@
 #pragma once
 
+#include <template/held_saves.h>
 #include <template/stateful_service.h>
 #include <template/state_result.h>
 #include <filesystem.h>
@@ -82,7 +83,8 @@ class FSPersistencePB {
 
     void enableUpdateHandler() {
         if (!_updateHandlerId) {
-            _updateHandlerId = _statefulService->addUpdateHandler([&](const std::string &originId) { writeToFS(); });
+            _updateHandlerId = _statefulService->addUpdateHandler(
+                [this](const std::string &) { held_saves::save(this, [this] { writeToFS(); }); });
         }
     }
 

@@ -1160,6 +1160,7 @@ void serviceLoopEntry(void *) {
     ESP_LOGI("main", "Service task started");
 
     for (;;) {
+        held_saves::flush();
         wifiService.loop();
         apService.loop();
 #if SOC_WIFI_SUPPORTED
@@ -1275,6 +1276,7 @@ extern "C" void app_main(void) {
     driveLeds();
     peripherals.addUpdateHandler([](const std::string &) { driveLeds(); }, false);
     pushSettingsOnChange();
+    held_saves::allowed = [] { return servoController.still(); };
 
     startRequiredTask(serviceLoopEntry, "Service task", 2, tskNO_AFFINITY);
 

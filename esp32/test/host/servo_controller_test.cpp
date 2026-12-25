@@ -113,6 +113,40 @@ static void aMissingBoardDoesNotHoldTheStartUp() {
     I2CBus::instance().end();
 }
 
+// Still is when no servo was asked to move for a second; a stand that levels itself moves by a count or two.
+static void theRobotIsStillOnceNoServoHasMovedForASecond() {
+    fake_i2c::reset();
+    I2CBus::instance().begin(21, 22);
+    static ServoController controller;
+    wireReversed(controller);
+    const auto hold = [&](float femur, int ticks) {
+        float targets[12];
+        const float stance[3] = {0, femur, 60};
+        for (int i = 0; i < 12; i++) targets[i] = stance[i % 3] * JOINT_DIRECTION[i];
+        controller.setAngles(targets);
+        for (int i = 0; i < ticks; i++) tick(controller);
+    };
+    CHECK(controller.still());
+    controller.activate();
+    CHECK(!controller.still());
+    hold(-40, 300);
+    CHECK(controller.still());
+    hold(-39, 1);
+    CHECK(controller.still());
+    hold(-30, 1);
+    CHECK(!controller.still());
+    hold(-30, 90);
+    CHECK(!controller.still());
+    hold(-30, 20);
+    CHECK(controller.still());
+    // A slow lift, a tenth of a degree a tick.
+    for (int i = 0; i < 300; i++) hold(-30 + 0.1f * i, 1);
+    CHECK(!controller.still());
+    controller.deactivate();
+    CHECK(controller.still());
+    I2CBus::instance().end();
+}
+
 // The servo page's "all servos" centres limp servos the same way, and moves driven ones together.
 static void allLimpServosAreCentredOneAfterAnother() {
     fake_i2c::reset();
@@ -413,6 +447,7 @@ static void aWriteReportsItsBurstsTimeOnTheBus() {
 int main() {
     limpServosAreSwitchedOnOneAfterAnother();
     aMissingBoardDoesNotHoldTheStartUp();
+    theRobotIsStillOnceNoServoHasMovedForASecond();
     allLimpServosAreCentredOneAfterAnother();
     theServoPageWakesTheServosWithoutDrivingThem();
     aModeAfterTheServoPageDrivesTheServos();

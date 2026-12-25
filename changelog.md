@@ -71,6 +71,7 @@ All notable changes to this project will be documented in this file.
 - Starts the controller page's simulated robot in Walk instead of Deactivated, so the sticks move it at once; the real robot still starts deactivated
 - Computes the walk and the leg kinematics in single precision, which the ESP32 has hardware for, instead of partly in software double precision (Hexapod 43e697e)
 - Switches limp servos on one after another over 1.3 s, the hips first and the knees last, with the legs waiting in the rest pose, instead of driving all twelve from unknown angles at once, which pulls the servo supply down; the servo page's "all servos" and a servo board that lost its power start the same way (Hexapod 087d6db)
+- Settings changed while the robot moves take effect at once and are written to flash when it stands still, since a flash write stops the control loop (Hexapod 2d9ad71)
 
 ### Fixed
 

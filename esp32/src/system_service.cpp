@@ -6,6 +6,7 @@
 #include <esp_system.h>
 #include <mdns.h>
 #include <peripherals/i2c_bus.h>
+#include <template/held_saves.h>
 #include <utils/cpu_usage.h>
 #include <utils/task_stacks.h>
 #include <atomic>
@@ -46,6 +47,7 @@ static const char *TAG = "SystemService";
 
 void reset() {
     ESP_LOGI(TAG, "Resetting device");
+    held_saves::drop();
     DIR *dir = opendir(FS_CONFIG_DIRECTORY);
     if (dir) {
         struct dirent *entry;
@@ -74,6 +76,7 @@ void prepareRestart() {
 
 void restart() {
     ESP_LOGI(TAG, "Restarting");
+    held_saves::writeAll();
     if (!restartTimer || esp_timer_start_once(restartTimer, RESTART_DELAY_US) != ESP_OK) esp_restart();
 }
 
