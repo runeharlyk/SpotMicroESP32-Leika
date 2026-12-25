@@ -83,7 +83,7 @@ static bool activated() { return false; }
 
 struct Rig {
     FakeFlash flash;
-    OtaSession session {flash};
+    OtaSession session {flash, "esp32-s3-n8r2"};
     FakeServer server;
     OtaDownload download {session, server};
 

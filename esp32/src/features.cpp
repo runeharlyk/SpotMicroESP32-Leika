@@ -6,7 +6,14 @@
 
 namespace feature_service {
 
-// The app reads the env out of an image file behind this marker, so the build target is only ever taken from here.
+static_assert(sizeof(esp_app_desc_t) == ota_image::APP_DESC_SIZE);
+
+// ESP-IDF's linker script puts this section right behind esp_app_desc_t, and drops it unless something refers to it:
+// main.cpp's OtaSession does, and merge_firmware.py checks the image.
+const __attribute__((section(".rodata_custom_desc"))) ota_image::BoardDescription BOARD_DESCRIPTION =
+    ota_image::describe(BUILD_TARGET);
+
+// The app reads the env out of an image file behind this marker, so the build target it is told is taken from here.
 static const char BUILD_TARGET_MARKER[] = "LEIKA_ENV=" BUILD_TARGET;
 
 const char *buildTarget() { return BUILD_TARGET_MARKER + sizeof("LEIKA_ENV=") - 1; }

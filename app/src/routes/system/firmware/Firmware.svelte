@@ -169,23 +169,28 @@
                         image.size / 1024
                     ).toFixed(0)} KB, built for <strong>{image.env ?? 'an unknown board'}</strong>.
                 </p>
-                {#if image.env !== robotEnv}
-                    <div class="alert alert-warning" role="alert">
-                        {image.env ?
-                            `This image is for ${image.env}, not for this robot's ${robotEnv}.`
-                        :   'This image does not say which board it is for.'}
-                        A wrong board's pins may leave the robot without its servos or sensors.
+                {#if image.env && image.env !== robotEnv}
+                    <div class="alert alert-error" role="alert">
+                        This image is for {image.env}, not for this robot's {robotEnv}: a wrong
+                        board's pins may leave the robot without its servos or sensors.
+                    </div>
+                {:else}
+                    {#if !image.env}
+                        <div class="alert alert-warning" role="alert">
+                            This image does not say which board it is for. A wrong board's pins may
+                            leave the robot without its servos or sensors.
+                        </div>
+                    {/if}
+                    <div>
+                        <button
+                            class="btn btn-primary"
+                            disabled={!deactivated}
+                            onclick={() => update(image)}
+                        >
+                            {image.env ? 'Update' : 'Update anyway'}
+                        </button>
                     </div>
                 {/if}
-                <div>
-                    <button
-                        class="btn btn-primary"
-                        disabled={!deactivated}
-                        onclick={() => update(image)}
-                    >
-                        {image.env === robotEnv ? 'Update' : 'Update anyway'}
-                    </button>
-                </div>
             </div>
         {:else if step.kind === 'sending'}
             <div class="flex flex-col gap-1">

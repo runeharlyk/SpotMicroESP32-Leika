@@ -145,6 +145,8 @@ The app image goes into the app slot the robot does not run from, as correlation
 
 1. `ota_start` with the image size, accepted only while the robot is deactivated; mode changes and gestures are ignored until the update ends.
 2. `ota_chunk` requests in order, 16 KiB each; the app keeps four in flight.
+   The robot reads the image's first 320 bytes before it takes the rest: a factory image, and an image that names another board (`ota_image.h`), whose pins would drive other parts, are refused with 415.
+   An image names the PlatformIO env it was built for; one from before images did is taken, and a flash over USB is not checked.
 3. `ota_finish`: `esp_ota_end` checks the image's appended SHA-256 and its chip, then the robot selects it for the next boot.
 4. `system_restart`.
 
@@ -160,7 +162,7 @@ Their features say `ota_download: false`, the Firmware page offers only the upda
 
 1. `ota_download` with an `https://` URL; plain http is refused, as an unauthenticated image would be a flash write anyone on the network could make.
    The robot answers 202 with an `ota_status`, and refuses unless deactivated or while an update runs.
-2. The robot follows redirects, checks the server against ESP-IDF's certificate bundle, and writes the body through the same session as `ota_chunk`, under a client of its own: an upload from the app and the download exclude each other, and the factory-image check, the validation and the 30 s timeout are the same.
+2. The robot follows redirects, checks the server against ESP-IDF's certificate bundle, and writes the body through the same session as `ota_chunk`, under a client of its own: an upload from the app and the download exclude each other, and the factory-image and board checks, the validation and the 30 s timeout are the same.
    It refuses a server that does not give the image's size.
 3. `ota_status` (320) goes to subscribers on every change of state and every 500 ms while it downloads: `written` of `size` bytes, then `OTA_DOWNLOADED` or `OTA_DOWNLOAD_FAILED` with the reason.
 4. `system_restart`, as after an upload.

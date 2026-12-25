@@ -144,7 +144,7 @@ static SettingsTopic<api_WifiSettings> wifiSettingsTopic {wifiService.protoHandl
 static SettingsTopic<api_APSettings> apSettingsTopic {apService.protoHandler};
 Telemetry telemetry;
 EspOtaFlash otaFlash;
-OtaSession otaSession {otaFlash};
+OtaSession otaSession {otaFlash, feature_service::BOARD_DESCRIPTION.board};
 #if USE_OTA_DOWNLOAD
 EspHttpSource otaSource;
 OtaDownload otaDownload {otaSession, otaSource};
