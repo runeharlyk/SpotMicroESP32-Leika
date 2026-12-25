@@ -42,6 +42,7 @@ All notable changes to this project will be documented in this file.
 - Adds a heading hold to the controller's walk adjustments, ported from the Hexapod: a walk with its turn stick centred keeps its heading on the fused odometry instead of drifting into an arc
 - Refuses an update built for another board on the robot itself, whichever way it arrives, and no longer offers one in the app; an image from before images named their board is still taken with a warning (Hexapod 87deaf5)
 - A saved robot stays reachable when its `.local` name changes or does not resolve: the app keeps the name and IP it last reported, tries the other when one does not open, and leaves another robot found there alone (Hexapod f0acb01)
+- The hosted app can be installed and opens without the internet after its first visit, the simulation too once it was used (Hexapod d8df7c3)
 
 ### Changed
 

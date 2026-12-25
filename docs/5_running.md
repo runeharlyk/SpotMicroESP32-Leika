@@ -15,6 +15,8 @@ Open [runeharlyk.github.io/SpotMicroESP32-Leika](https://runeharlyk.github.io/Sp
 The robot has no TLS, so the browser must allow an https page to reach `ws://` addresses.
 Chromium does this for private IPs and `.local` names once you grant local network access.
 Firefox and Safari block it, which leaves Bluetooth as the only link.
+The browser can install it as an app, and after the first visit it opens without the internet, as on the robot's own access point.
+The simulation and the 3D models work offline once they were used online.
 
 **Development server.**
 Use the following commands to launch the development server with Vite, enabling instant updates:
