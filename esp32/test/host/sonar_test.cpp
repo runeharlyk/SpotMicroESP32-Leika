@@ -106,9 +106,9 @@ static void run(sonar::Ranger<ScriptedPins> &ranger, ScriptedPins &pins, uint32_
 
 static void testAlternation() {
     ScriptedPins pins;
-    pins.nowUs = 0xFFFF0000u;  // across the clock's wrap too
-    pins.sensors[0].widthUs = 5831;   // 1 m
-    pins.sensors[1].widthUs = 11662;  // 2 m
+    pins.nowUs = 0xFFFF0000u;        // across the clock's wrap too
+    pins.sensors[0].widthUs = 5831;  // 1 m
+    pins.sensors[1].widthUs = 11662; // 2 m
     sonar::Ranger<ScriptedPins> ranger(pins);
     ranger.enable({true, true});
     run(ranger, pins, 1000000);
@@ -144,8 +144,8 @@ static void testOneSensor() {
 
 static void testTimeouts() {
     ScriptedPins pins;
-    pins.sensors[0].widthUs = 38000;    // heard nothing: held its echo
-    pins.sensors[1].present = false;    // unplugged
+    pins.sensors[0].widthUs = 38000; // heard nothing: held its echo
+    pins.sensors[1].present = false; // unplugged
     sonar::Ranger<ScriptedPins> ranger(pins);
     ranger.enable({true, true});
     run(ranger, pins, 500000);
@@ -176,7 +176,8 @@ static void testTickReportsChanges() {
     // The first distance and the first no-sensor; the same readings again are no change.
     CHECK(changes == 2);
     pins.sensors[0].widthUs = 11662;
-    for (const uint32_t end = pins.nowUs + 200000; pins.nowUs < end; pins.nowUs += 5000) changes += ranger.tick(pins.nowUs);
+    for (const uint32_t end = pins.nowUs + 200000; pins.nowUs < end; pins.nowUs += 5000)
+        changes += ranger.tick(pins.nowUs);
     CHECK(changes == 3);
     CHECK(near(ranger.readings()[0].distanceCm, 200.0f, 0.1f));
 }
@@ -196,12 +197,12 @@ static void testPinProblems() {
     CHECK(sonarPinProblem(Sonars {sonarOn(1, 2), sonarOn(3, 4)}, held, chip) == nullptr);
     CHECK(sonarPinProblem(Sonars {}, held, chip) == nullptr);
 
-    CHECK(sonarPinProblem(Sonars {sonarOn(8, 2), none}, held, chip) != nullptr);   // trigger on SDA
-    CHECK(sonarPinProblem(Sonars {none, sonarOn(1, 9)}, held, chip) != nullptr);   // echo on SCL
-    CHECK(sonarPinProblem(Sonars {sonarOn(48, 2), none}, held, chip) != nullptr);  // on the strip
-    CHECK(sonarPinProblem(Sonars {sonarOn(48, 2), none}, {8, 9, -1}, chip) == nullptr);  // no strip there
-    CHECK(sonarPinProblem(Sonars {sonarOn(5, 5), none}, held, chip) != nullptr);   // trigger and echo one pin
-    CHECK(sonarPinProblem(Sonars {sonarOn(1, 2), sonarOn(3, 1)}, held, chip) != nullptr);  // the sonars share one
+    CHECK(sonarPinProblem(Sonars {sonarOn(8, 2), none}, held, chip) != nullptr);          // trigger on SDA
+    CHECK(sonarPinProblem(Sonars {none, sonarOn(1, 9)}, held, chip) != nullptr);          // echo on SCL
+    CHECK(sonarPinProblem(Sonars {sonarOn(48, 2), none}, held, chip) != nullptr);         // on the strip
+    CHECK(sonarPinProblem(Sonars {sonarOn(48, 2), none}, {8, 9, -1}, chip) == nullptr);   // no strip there
+    CHECK(sonarPinProblem(Sonars {sonarOn(5, 5), none}, held, chip) != nullptr);          // trigger and echo one pin
+    CHECK(sonarPinProblem(Sonars {sonarOn(1, 2), sonarOn(3, 1)}, held, chip) != nullptr); // the sonars share one
     CHECK(sonarPinProblem(Sonars {sonarOn(1, 2), sonarOn(2, 4)}, held, chip) != nullptr);
 
     // A sonar that is off holds nothing, whatever pins it names.
@@ -262,7 +263,7 @@ static void testSettings() {
     };
     CHECK(refused(sonarOn(48, 2)));
     CHECK(refused(sonarOn(1, 47)));
-    CHECK(refused(sonarOn(23, 2)));  // no GPIO 23 on an ESP32-S3
+    CHECK(refused(sonarOn(23, 2))); // no GPIO 23 on an ESP32-S3
     gpio_stub::reserved = BIT64(5);
     CHECK(refused(sonarOn(5, 2)));
     CHECK(refused(sonarOn(1, 5)));

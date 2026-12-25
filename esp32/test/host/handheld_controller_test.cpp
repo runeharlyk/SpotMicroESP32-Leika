@@ -25,8 +25,7 @@ static constexpr auto WALK = socket_message_ModesEnum_WALK;
 static constexpr auto TROT = socket_message_WalkGaits_TROT;
 static constexpr auto CRAWL = socket_message_WalkGaits_CRAWL;
 
-static controller_packet_t packet(uint8_t buttons = 0, int16_t lx = 0, int16_t ly = 0, int16_t rx = 0,
-                                  int16_t ry = 0) {
+static controller_packet_t packet(uint8_t buttons = 0, int16_t lx = 0, int16_t ly = 0, int16_t rx = 0, int16_t ry = 0) {
     return {CONTROLLER_PACKET_VERSION, buttons, lx, ly, rx, ry, 0};
 }
 
@@ -46,8 +45,20 @@ static void theFrameDecodesAsTheControllerLaysItOut() {
     CHECK(offsetof(controller_packet_t, right_y) == 8);
     CHECK(offsetof(controller_packet_t, seq) == 10);
 
-    const uint8_t frame[14] = {CONTROLLER_PACKET_VERSION, BTN_LEFT | BTN_C, 0xE8, 0x03, 0x18, 0xFC, 0xF4, 0x01,
-                               0x0C, 0xFE, 0x78, 0x56, 0x34, 0x12};
+    const uint8_t frame[14] = {CONTROLLER_PACKET_VERSION,
+                               BTN_LEFT | BTN_C,
+                               0xE8,
+                               0x03,
+                               0x18,
+                               0xFC,
+                               0xF4,
+                               0x01,
+                               0x0C,
+                               0xFE,
+                               0x78,
+                               0x56,
+                               0x34,
+                               0x12};
     const auto decoded = HandheldController::decode(frame, sizeof(frame));
     CHECK(decoded.has_value());
     CHECK(decoded->buttons == (BTN_LEFT | BTN_C));
@@ -157,21 +168,21 @@ static void inStandTheRightButtonAndStickSetAHeightThatStays() {
     auto actions = controller.handle(packet(BTN_RIGHT, 300, 0, 0, 1000), STAND, TROT);
     CommandMsg msg = command(*actions.input);
     CHECK(msg.h == 1.0f);
-    CHECK(msg.ry == 0.0f);  // the stick sets the height, not the pitch
-    CHECK(near(msg.lx, 0.3f));  // the other sticks still pose the body
+    CHECK(msg.ry == 0.0f);     // the stick sets the height, not the pitch
+    CHECK(near(msg.lx, 0.3f)); // the other sticks still pose the body
     msg = command(*controller.handle(packet(BTN_RIGHT, 0, 0, 0, -1000), STAND, TROT).input);
     CHECK(msg.h == 0.0f);
     msg = command(*controller.handle(packet(BTN_RIGHT, 0, 0, 0, -500), STAND, TROT).input);
     CHECK(near(msg.h, 0.35f));
     msg = command(*controller.handle(packet(BTN_RIGHT), STAND, TROT).input);
-    CHECK(msg.h == HandheldController::DEFAULT_HEIGHT);  // centred is the default height
+    CHECK(msg.h == HandheldController::DEFAULT_HEIGHT); // centred is the default height
 
     controller.handle(packet(BTN_RIGHT, 0, 0, 0, 500), STAND, TROT);
     msg = command(*controller.handle(packet(0, 0, 0, 0, 500), STAND, TROT).input);
-    CHECK(near(msg.h, 0.85f));  // released, the height stays and the stick pitches the body again
+    CHECK(near(msg.h, 0.85f)); // released, the height stays and the stick pitches the body again
     CHECK(near(msg.ry, 0.5f));
     msg = command(*controller.handle(packet(0, 0, 1000), WALK, TROT).input);
-    CHECK(near(msg.h, 0.85f));  // and it carries into walking
+    CHECK(near(msg.h, 0.85f)); // and it carries into walking
 }
 
 static void outsideStandTheRightStickIsNeverTheHeight() {
@@ -215,7 +226,7 @@ static void theFirstControllerHeardKeepsTheRobot() {
     uint8_t frame[14] = {CONTROLLER_PACKET_VERSION};
     const uint8_t beaconLike[4] = {HEXAPOD_BEACON_MAGIC, HEXAPOD_BEACON_VERSION, 6, 0};
     ControllerLock lock;
-    CHECK(!lock.admit(other, beaconLike, sizeof(beaconLike)));  // not a controller frame: claims nothing
+    CHECK(!lock.admit(other, beaconLike, sizeof(beaconLike))); // not a controller frame: claims nothing
     CHECK(lock.admit(first, frame, sizeof(frame)));
     CHECK(!lock.admit(second, frame, sizeof(frame)));
     CHECK(!lock.admit(other, frame, sizeof(frame)));

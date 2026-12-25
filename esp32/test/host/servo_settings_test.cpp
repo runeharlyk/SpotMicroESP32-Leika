@@ -38,8 +38,10 @@ static void aChannelMapRoutesEachJoint() {
 
 static void aBrokenChannelMapIsRefused() {
     ServoSettings current = ServoSettings_defaults();
-    CHECK(ServoSettings_update(withChannels({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10}), current) == StateUpdateResult::ERROR);
-    CHECK(ServoSettings_update(withChannels({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16}), current) == StateUpdateResult::ERROR);
+    CHECK(ServoSettings_update(withChannels({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10}), current) ==
+          StateUpdateResult::ERROR);
+    CHECK(ServoSettings_update(withChannels({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16}), current) ==
+          StateUpdateResult::ERROR);
     CHECK(ServoSettings_update(withChannels({0, 1, 2}), current) == StateUpdateResult::ERROR);
     CHECK(current.channels_count == 0);
 }
@@ -59,7 +61,7 @@ static void aNonFiniteOrOutOfRangeCentreIsRefused() {
 
 static void aSaveWithoutChannelsKeepsTheWiring() {
     ServoSettings current = withChannels({15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4});
-    ServoSettings save = ServoSettings_defaults();  // an app that never sends channels
+    ServoSettings save = ServoSettings_defaults(); // an app that never sends channels
     save.servos[0].center_pwm = 280;
     CHECK(ServoSettings_update(save, current) == StateUpdateResult::CHANGED);
     CHECK(current.servos[0].center_pwm == 280);
@@ -70,7 +72,7 @@ static void aSaveWithoutASupplyKeepsTheSupply() {
     ServoSettings current = ServoSettings_defaults();
     current.supply_voltage = 5.0f;
     ServoSettings save = ServoSettings_defaults();
-    save.supply_voltage = 0;  // an app that never sends the supply
+    save.supply_voltage = 0; // an app that never sends the supply
     CHECK(ServoSettings_update(save, current) == StateUpdateResult::CHANGED);
     CHECK(servoSupplyVolts(current) == 5.0f);
     save.supply_voltage = 5.6f;
@@ -88,11 +90,12 @@ static void aNonFiniteOrNegativeSupplyIsRefused() {
     CHECK(current.supply_voltage == DEFAULT_SERVO_SUPPLY_VOLTS);
 }
 
-// A robot that stored its settings before the supply existed runs, and reports, the 6 V the servos were taken to run at.
+// A robot that stored its settings before the supply existed runs, and reports, the 6 V the servos were taken to run
+// at.
 static void aFileWithoutASupplyRunsAtTheDefault() {
     ServoSettings decoded = ServoSettings_defaults();
     decoded.supply_voltage = 0;
-    ServoSettings current = api_ServoSettings_init_zero;  // the service's state before the file loads
+    ServoSettings current = api_ServoSettings_init_zero; // the service's state before the file loads
     CHECK(ServoSettings_update(decoded, current) == StateUpdateResult::CHANGED);
     CHECK(servoSupplyVolts(current) == DEFAULT_SERVO_SUPPLY_VOLTS);
     ServoSettings reply = api_ServoSettings_init_zero;
@@ -129,11 +132,18 @@ static std::vector<uint8_t> todaysFile() {
     };
     for (int joint = 0; joint < 12; joint++) {
         std::vector<uint8_t> servo;
-        servo.push_back(0x0D); put32(servo, 250.0f + joint);  // center_pwm
-        servo.push_back(0x15); put32(servo, -1.0f);           // direction
-        servo.push_back(0x1D); put32(servo, 45.0f);           // center_angle
-        servo.push_back(0x25); put32(servo, 2.0f);            // conversion
-        servo.push_back(0x2A); servo.push_back(2); servo.push_back('S'); servo.push_back('x');  // name
+        servo.push_back(0x0D);
+        put32(servo, 250.0f + joint); // center_pwm
+        servo.push_back(0x15);
+        put32(servo, -1.0f); // direction
+        servo.push_back(0x1D);
+        put32(servo, 45.0f); // center_angle
+        servo.push_back(0x25);
+        put32(servo, 2.0f); // conversion
+        servo.push_back(0x2A);
+        servo.push_back(2);
+        servo.push_back('S');
+        servo.push_back('x'); // name
         file.push_back(0x0A);
         file.push_back(static_cast<uint8_t>(servo.size()));
         file.insert(file.end(), servo.begin(), servo.end());
@@ -159,7 +169,7 @@ static void onlyAMovedCentreCountsAsCalibrated() {
     CHECK(!servosCalibrated(settings));
     settings.channels_count = SERVO_COUNT;
     for (size_t i = 0; i < SERVO_COUNT; i++) settings.channels[i] = SERVO_COUNT - 1 - i;
-    CHECK(!servosCalibrated(settings));  // rewired, not calibrated
+    CHECK(!servosCalibrated(settings)); // rewired, not calibrated
     settings.servos[11].center_pwm = 243;
     CHECK(servosCalibrated(settings));
 }

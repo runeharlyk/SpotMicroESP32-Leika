@@ -100,8 +100,9 @@ static void theConsoleUartDropsDrivingAndStreamsButAnswersRequests() {
 
 // The largest batch the robot can send, every field at the widest encoding it can reach: times since boot under 2^49 us
 // (17 years), durations under 2^23 us (8 s; the task watchdog restarts a robot whose task is stuck 5 s), 16-bit PWM
-// values, the tick's parts saturated at 16 bits and the command's age at 32. nanopb's socket_message_TelemetryBatch_size
-// is over a frame's limit, but it counts the fixed arrays unpacked; they go out packed.
+// values, the tick's parts saturated at 16 bits and the command's age at 32. nanopb's
+// socket_message_TelemetryBatch_size is over a frame's limit, but it counts the fixed arrays unpacked; they go out
+// packed.
 static void aFullTelemetryBatchFitsOneFrame() {
     static socket_message_Message message = socket_message_Message_init_zero;
     message.which_message = socket_message_Message_telemetry_batch_tag;

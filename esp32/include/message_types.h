@@ -6,7 +6,7 @@
 /** Controller input as the motion states use it: sticks in [-1, 1], height, speed and s1 in [0, 1]. */
 struct CommandMsg {
     float lx, ly, rx, ry, h, s, s1;
-    bool holdHeading = false;  // a walk with rx centred keeps its heading (heading_hold.h)
+    bool holdHeading = false; // a walk with rx centred keeps its heading (heading_hold.h)
 
     void fromProto(const socket_message_ControllerData& data) {
         lx = data.has_left ? bounded(data.left.x, -1, 1) : 0;

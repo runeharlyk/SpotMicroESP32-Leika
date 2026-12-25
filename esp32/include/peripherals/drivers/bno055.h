@@ -45,7 +45,7 @@ class BNO055Driver final : public ImuDriver {
 
     /** Accelerometer, compass, gyro and the chip's own fusion, read in one burst. */
     bool read(RawImu &raw) override {
-        uint8_t b[32];  // 0x08 accel, 0x0E mag, 0x14 gyro, 0x1A euler (unused), 0x20 quaternion
+        uint8_t b[32]; // 0x08 accel, 0x0E mag, 0x14 gyro, 0x1A euler (unused), 0x20 quaternion
         if (I2CBus::instance().readReg(_addr, REG_ACCEL_DATA_X_LSB, b, sizeof(b)) != ESP_OK) return false;
         uint8_t temperature = 0;
         if (I2CBus::instance().readReg(_addr, REG_TEMP, &temperature, 1) != ESP_OK) return false;

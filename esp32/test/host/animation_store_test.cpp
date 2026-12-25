@@ -39,7 +39,7 @@ static void findsBuiltinsAndFilesAndSaysWhyNot() {
 
     const char *error = nullptr;
     auto sit = store.load("sit", error);
-    CHECK(sit && sit->holdEnd);  // the built-in, not the file of the same name
+    CHECK(sit && sit->holdEnd); // the built-in, not the file of the same name
     auto nod = store.load("nod", error);
     CHECK(nod && std::strcmp(nod->name, "nod") == 0);
 

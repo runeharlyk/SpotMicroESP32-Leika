@@ -23,7 +23,7 @@ struct GpioCheck {
 /** The pins the rest of the robot holds, which the chip itself does not know of. */
 struct HeldPins {
     int32_t sda, scl;
-    int32_t led;  // -1 for no strip
+    int32_t led; // -1 for no strip
 };
 
 /**

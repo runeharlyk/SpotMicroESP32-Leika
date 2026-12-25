@@ -47,7 +47,7 @@ static void theHeadingIsTakenOnceTheTurnStickHasSettled() {
     for (int i = 0; i < SETTLE_TICKS - 1; i++) CHECK(walked(hold, 2 * DEG) == 0);
     walked(hold, 0);
     CHECK(walked(hold, 0) == 0);
-    CHECK(walked(hold, 10 * DEG) < 0);  // turned on anticlockwise: +rx is anticlockwise
+    CHECK(walked(hold, 10 * DEG) < 0); // turned on anticlockwise: +rx is anticlockwise
 }
 
 static void itSteersAgainstTheErrorByTheGoalsLaw() {
@@ -146,7 +146,8 @@ static float turnedWalking(bool hold) {
 
 static void aWalkOnADriftingFloorKeepsItsHeadingOnlyWithTheHold() {
     const float loose = turnedWalking(false), held = turnedWalking(true);
-    std::printf("10 s on a floor turning 0.05 rad/s: %.1f degrees without the hold, %.1f with it\n", loose / DEG, held / DEG);
+    std::printf("10 s on a floor turning 0.05 rad/s: %.1f degrees without the hold, %.1f with it\n", loose / DEG,
+                held / DEG);
     CHECK(loose > 20 * DEG);
     CHECK(std::fabs(held) < 3 * DEG);
 }
@@ -158,7 +159,7 @@ static void aSlowWalkUnderAutoKeepsItsGait() {
     rig.motion.inbox.postGait(socket_message_WalkGaits_AUTO);
     rig.walk(0.15f, 0, true, 3);
     CHECK(rig.motion.walkedGait() == socket_message_WalkGaits_CRAWL);
-    rig.gyroYaw += 0.4f;  // knocked round, further than the largest correction answers to
+    rig.gyroYaw += 0.4f; // knocked round, further than the largest correction answers to
     for (int i = 0; i < 40; i++) {
         rig.walk(0.15f, 0, true, 0.1f);
         CHECK(rig.motion.walkedGait() == socket_message_WalkGaits_CRAWL);
@@ -174,7 +175,7 @@ static void theHoldLeavesTheClientsSticksAlone() {
 
 static void resettingTheOdometryDoesNotTurnTheRobot() {
     Rig rig(0);
-    rig.walk(0.6f, 0.5f, true, 3);  // faces well away from where the odometry started
+    rig.walk(0.6f, 0.5f, true, 3); // faces well away from where the odometry started
     CHECK(std::fabs(rig.motion.odometry().yaw) > 20 * DEG);
     rig.walk(0.6f, 0, true, 1);
     rig.resetOdometry();
@@ -192,7 +193,8 @@ static void aGoalTakesOverFromTheHold() {
     rig.tick();
     for (int i = 0; i < 1000 && rig.motion.goalStatus().state == GoalState::RUNNING; i++) rig.tick();
     CHECK(rig.motion.goalStatus().state == GoalState::REACHED);
-    std::printf("a goal after a held walk ends %.2f degrees off its heading\n", (rig.motion.odometry().yaw - start) / DEG);
+    std::printf("a goal after a held walk ends %.2f degrees off its heading\n",
+                (rig.motion.odometry().yaw - start) / DEG);
     CHECK_NEAR(rig.motion.odometry().yaw, start, 1 * DEG);
 }
 

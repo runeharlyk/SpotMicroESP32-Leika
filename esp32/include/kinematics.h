@@ -73,13 +73,13 @@ class Kinematics {
     alignas(16) float inv_rot[3][3] = {0};
     alignas(16) float inv_trans[3] = {0};
 
-
   public:
     explicit Kinematics(const KinConfig &config) : config(config) {}
 
     /** The 12 joint angles for `body_state`; `unreachable`, when given, gets bit i for a leg i the IK could not reach
      * and bent as far as it goes instead. */
-    esp_err_t calculate_inverse_kinematics(const body_state_t body_state, float result[12], uint8_t *unreachable = nullptr) {
+    esp_err_t calculate_inverse_kinematics(const body_state_t body_state, float result[12],
+                                           uint8_t *unreachable = nullptr) {
         esp_err_t ret = ESP_OK;
 
         float roll = body_state.omega * DEG2RAD_F;
@@ -88,12 +88,9 @@ class Kinematics {
         euler2R(roll, pitch, yaw, rot);
         inverse(rot, inv_rot);
 
-        inv_trans[0] =
-            -inv_rot[0][0] * body_state.xm - inv_rot[0][1] * body_state.ym - inv_rot[0][2] * body_state.zm;
-        inv_trans[1] =
-            -inv_rot[1][0] * body_state.xm - inv_rot[1][1] * body_state.ym - inv_rot[1][2] * body_state.zm;
-        inv_trans[2] =
-            -inv_rot[2][0] * body_state.xm - inv_rot[2][1] * body_state.ym - inv_rot[2][2] * body_state.zm;
+        inv_trans[0] = -inv_rot[0][0] * body_state.xm - inv_rot[0][1] * body_state.ym - inv_rot[0][2] * body_state.zm;
+        inv_trans[1] = -inv_rot[1][0] * body_state.xm - inv_rot[1][1] * body_state.ym - inv_rot[1][2] * body_state.zm;
+        inv_trans[2] = -inv_rot[2][0] * body_state.xm - inv_rot[2][1] * body_state.ym - inv_rot[2][2] * body_state.zm;
 
         if (unreachable) *unreachable = 0;
         for (int i = 0; i < 4; i++) {

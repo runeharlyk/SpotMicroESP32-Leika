@@ -276,8 +276,11 @@ void WebServer::dropWsClient(int sockfd) {
 // vectored write's last part, so its segment lacks PSH, and Windows' overlapped receives then hold the data.
 esp_err_t WebServer::wsSend(int sockfd, const uint8_t* data, size_t len) {
     if (len > SINGLE_SEND_MAX) {
-        httpd_ws_frame_t frame = {.final = true, .fragmented = false, .type = HTTPD_WS_TYPE_BINARY,
-                                  .payload = const_cast<uint8_t*>(data), .len = len};
+        httpd_ws_frame_t frame = {.final = true,
+                                  .fragmented = false,
+                                  .type = HTTPD_WS_TYPE_BINARY,
+                                  .payload = const_cast<uint8_t*>(data),
+                                  .len = len};
         return httpd_ws_send_frame_async(server_, sockfd, &frame);
     }
     uint8_t frame[ws_frame::MAX_HEADER + SINGLE_SEND_MAX];

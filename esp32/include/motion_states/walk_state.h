@@ -57,8 +57,8 @@ inline constexpr float CRAWL_FACTOR = 0.5f, CRAWL_DUTY = 0.85f, TROT_FACTOR = 2,
 
 // AUTO asks the body for the stick's share of the trot's top speed, whichever gait walks it: the crawl walks
 // AUTO_CRAWL_STROKE (about 4.5) times the stroke the stick asks, where at the same stroke the crawl walked that much
-// slower and AUTO's swap changed the speed by as much. AUTO picks the gait from that share, the larger of the stroke and
-// the turn a full stick asks: the crawl up to AUTO_CRAWL_MAX, its own full stroke, and the trot above. The trot in
+// slower and AUTO's swap changed the speed by as much. AUTO picks the gait from that share, the larger of the stroke
+// and the turn a full stick asks: the crawl up to AUTO_CRAWL_MAX, its own full stroke, and the trot above. The trot in
 // force keeps its band AUTO_HYSTERESIS further down, so a stick held at the boundary does not swap the schedules back
 // and forth.
 inline constexpr float AUTO_CRAWL_STROKE = (TROT_FACTOR / TROT_DUTY) / (CRAWL_FACTOR / CRAWL_DUTY);
@@ -163,8 +163,9 @@ class WalkState : public MotionState {
         reach_in_sq = config.coxa * config.coxa + inner * inner;
         crawl_shift = 0;
         for (int leg = 0; leg < 4; leg++)
-            crawl_shift = std::max(crawl_shift, std::hypot(config.default_feet_positions[leg][0],
-                                                           config.default_feet_positions[leg][2]) / 3);
+            crawl_shift =
+                std::max(crawl_shift,
+                         std::hypot(config.default_feet_positions[leg][0], config.default_feet_positions[leg][2]) / 3);
     }
 
     void resetSmoothing() override {
@@ -460,14 +461,12 @@ class WalkState : public MotionState {
             if (c < 0 && (reach > 0 || shift > 0) && discriminant >= 0)
                 reach_scale = std::min(reach_scale, -c / (b + std::sqrt(discriminant)));
             const float inward = sideways * reach + shift;
-            if (least_offset > 0 && inward > 0)
-                reach_scale = std::min(reach_scale, (coxa - least_offset) / inward);
+            if (least_offset > 0 && inward > 0) reach_scale = std::min(reach_scale, (coxa - least_offset) / inward);
         }
         swing_height = gait_state.step_height;
         for (int leg = 0; leg < 4; leg++)
             for (int sample = 1; sample < SWING_SAMPLES; sample++) {
-                const float offset =
-                    coxa + reach_scale * (half[leg] * SWING_ALONG[sample] * outward[leg] - shift);
+                const float offset = coxa + reach_scale * (half[leg] * SWING_ALONG[sample] * outward[leg] - shift);
                 const float clear = std::sqrt(std::max(0.f, reach_in_sq - (offset > 0 ? offset * offset : 0)));
                 swing_height = std::min(swing_height, std::max(0.f, body_height - clear) / SWING_LIFT[sample]);
             }

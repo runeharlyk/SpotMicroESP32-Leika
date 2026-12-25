@@ -220,7 +220,7 @@ void MotionService::setMode(socket_message_ModesEnum modeData) {
 }
 
 // The legs must be under power: a deactivated robot refuses, which the socket's task reports before posting.
-void MotionService::startAnimation(const MotionInbox::Play &play) {
+void MotionService::startAnimation(const MotionInbox::Play& play) {
     if (!state) {
         ESP_LOGW("MotionService", "Deactivated - clip %s refused", play.clip->name);
         return;
@@ -232,7 +232,7 @@ void MotionService::startAnimation(const MotionInbox::Play &play) {
 // From STAND, or held already: a pose asked for in another mode, or after a mode asked for while one was held, is
 // dropped, so a pose on its way never pulls the legs out of a mode the robot was put in. A clip that plays, or a pose
 // on its way home, keeps the legs.
-void MotionService::holdPose(const anim::Pose &pose) {
+void MotionService::holdPose(const anim::Pose& pose) {
     if (state != &animateState && currentMode.load() != socket_message_ModesEnum_STAND) {
         ESP_LOGW("MotionService", "Mode %d - pose refused", static_cast<int>(currentMode.load()));
         return;

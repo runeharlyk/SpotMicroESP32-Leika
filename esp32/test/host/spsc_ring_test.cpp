@@ -16,7 +16,7 @@ static int failures = 0;
 
 struct Sample {
     uint32_t seq;
-    uint32_t copies[63];  // every copy equals seq: a half-written slot shows as a mismatch
+    uint32_t copies[63]; // every copy equals seq: a half-written slot shows as a mismatch
 };
 
 static Sample make(uint32_t seq) {

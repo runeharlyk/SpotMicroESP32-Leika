@@ -264,7 +264,7 @@ static void aWriteTimesItsWaitForTheBusApartFromItsTransfer() {
     fake_i2c::duringTransfer = [&](uint8_t address) {
         if (address != MPU6050) return;
         control = std::thread([&] { bus.writeReg(PCA9685, 0x06, pwm, sizeof(pwm), &waited); });
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));  // the write now waits for the bus
+        std::this_thread::sleep_for(std::chrono::milliseconds(50)); // the write now waits for the bus
         fake_timer::nowUs += 3000;
     };
     uint8_t imu[14];

@@ -4,7 +4,13 @@
 
 static int failures = 0;
 
-#define CHECK(condition)                                                         do {                                                                             if (!(condition)) {                                                              std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition);             failures++;                                                              }                                                                        } while (0)
+#define CHECK(condition)                                                     \
+    do {                                                                     \
+        if (!(condition)) {                                                  \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+            failures++;                                                      \
+        }                                                                    \
+    } while (0)
 
 constexpr uint8_t MODE1 = 0x00;
 constexpr uint8_t MODE1_SLEEP = 0x10;
@@ -47,7 +53,8 @@ static void startingTurnsEveryChannelOffBeforeSleeping() {
     const auto &writes = fake_i2c::written;
     size_t fullOff = writes.size(), firstSleep = writes.size();
     for (size_t i = 0; i < writes.size(); i++) {
-        if (writes[i].size() == 2 && writes[i][0] == ALL_LED_OFF_H && (writes[i][1] & FULL_OFF) && fullOff == writes.size())
+        if (writes[i].size() == 2 && writes[i][0] == ALL_LED_OFF_H && (writes[i][1] & FULL_OFF) &&
+            fullOff == writes.size())
             fullOff = i;
         if (writes[i].size() == 2 && writes[i][0] == MODE1 && firstSleep == writes.size()) firstSleep = i;
     }
@@ -80,7 +87,8 @@ static void wakingTurnsEveryChannelOffFirst() {
     const auto &writes = fake_i2c::written;
     size_t fullOff = writes.size(), wake = writes.size();
     for (size_t i = 0; i < writes.size(); i++) {
-        if (writes[i].size() == 2 && writes[i][0] == ALL_LED_OFF_H && (writes[i][1] & FULL_OFF) && fullOff == writes.size())
+        if (writes[i].size() == 2 && writes[i][0] == ALL_LED_OFF_H && (writes[i][1] & FULL_OFF) &&
+            fullOff == writes.size())
             fullOff = i;
         if (writes[i].size() == 2 && writes[i][0] == MODE1 && !(writes[i][1] & MODE1_SLEEP) && wake == writes.size())
             wake = i;

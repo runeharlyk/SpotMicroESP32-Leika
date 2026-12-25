@@ -60,7 +60,7 @@ class AnimateState : public MotionState {
     bool finished() const { return !pending_ && !holding_ && player_->state() == anim::State::IDLE; }
 
     void step(body_state_t &body_state, float dt) override {
-        const float (*stance)[4] = kin->default_feet_positions;
+        const float(*stance)[4] = kin->default_feet_positions;
         if (holding_ && startHold_) {
             anim::capturePose(body_state, stance, body_state.ym, held_);
             holdBase_ = body_state.ym;
@@ -130,7 +130,7 @@ class AnimateState : public MotionState {
     // foot side solved on that side's body; it stays a joint leg until it has settled on a foot target, where the two
     // agree, so changing between a foot and joints never jumps.
     void followHeld(float dt) {
-        const float (*stance)[4] = kin->default_feet_positions;
+        const float(*stance)[4] = kin->default_feet_positions;
         bool bodySettled = true;
         for (int a = 0; a < 6; ++a) {
             follow(holdDampers_.body[a], held_.body[a], target_.body[a], dt);

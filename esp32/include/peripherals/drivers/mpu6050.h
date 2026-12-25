@@ -8,8 +8,8 @@
 class MPU6050Driver final : public ImuDriver {
   public:
     static constexpr uint8_t DEFAULT_ADDR = 0x68;
-    static constexpr float ACCEL_LSB_PER_G = 8192.0f;  // +-4 g
-    static constexpr float GYRO_LSB_PER_DPS = 65.5f;   // +-500 deg/s
+    static constexpr float ACCEL_LSB_PER_G = 8192.0f; // +-4 g
+    static constexpr float GYRO_LSB_PER_DPS = 65.5f;  // +-500 deg/s
 
     explicit MPU6050Driver(uint8_t addr = DEFAULT_ADDR) : _addr(addr) {}
 
@@ -22,11 +22,11 @@ class MPU6050Driver final : public ImuDriver {
 
     bool begin() override {
         if (!identify()) return false;
-        writeReg(REG_PWR_MGMT_1, 0x80);  // reset
+        writeReg(REG_PWR_MGMT_1, 0x80); // reset
         sleepAtLeastMs(100);
-        writeReg(REG_PWR_MGMT_1, 0x01);  // wake, clock from the x gyro's PLL
-        writeReg(REG_CONFIG, 0x02);      // low-pass 94 Hz accel, 98 Hz gyro; gyro sampled at 1 kHz
-        writeReg(REG_SMPLRT_DIV, 4);     // 1 kHz / (1 + 4) = 200 Hz
+        writeReg(REG_PWR_MGMT_1, 0x01); // wake, clock from the x gyro's PLL
+        writeReg(REG_CONFIG, 0x02);     // low-pass 94 Hz accel, 98 Hz gyro; gyro sampled at 1 kHz
+        writeReg(REG_SMPLRT_DIV, 4);    // 1 kHz / (1 + 4) = 200 Hz
         writeReg(REG_GYRO_CONFIG, 0x08);
         writeReg(REG_ACCEL_CONFIG, 0x08);
         writeReg(REG_USER_CTRL, 0x00);   // own I2C master off, which bypass needs

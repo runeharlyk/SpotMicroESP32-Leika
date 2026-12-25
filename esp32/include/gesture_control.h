@@ -18,8 +18,8 @@ constexpr float GESTURE_TURN_RAD = 6.2831853f;
  * a goal) is discarded, not queued, so waving at a robot in motion never stacks up moves. Without a sit clip, down
  * from stand rests as before.
  */
-inline GestureAction gestureAction(gesture_t gesture, socket_message_ModesEnum mode, anim::State clipState,
-                                   bool canSit, bool goalRunning) {
+inline GestureAction gestureAction(gesture_t gesture, socket_message_ModesEnum mode, anim::State clipState, bool canSit,
+                                   bool goalRunning) {
     if (gesture == eGestureNone || goalRunning) return GestureAction::NONE;
     const bool animating = mode == socket_message_ModesEnum_ANIMATE;
     if (animating && clipState != anim::State::HOLD) return GestureAction::NONE;
@@ -31,8 +31,9 @@ inline GestureAction gestureAction(gesture_t gesture, socket_message_ModesEnum m
             if (mode == socket_message_ModesEnum_WALK) return GestureAction::STAND;
             return mode == socket_message_ModesEnum_REST ? GestureAction::NONE : GestureAction::REST;
         case eGestureUp:
-            return mode == socket_message_ModesEnum_STAND || mode == socket_message_ModesEnum_WALK ? GestureAction::NONE
-                                                                                                  : GestureAction::STAND;
+            return mode == socket_message_ModesEnum_STAND || mode == socket_message_ModesEnum_WALK
+                       ? GestureAction::NONE
+                       : GestureAction::STAND;
         case eGestureLeft:
         case eGestureRight: return animating ? GestureAction::NONE : GestureAction::WALK;
         case eGestureForward: return walkable ? GestureAction::STEP_FORWARD : GestureAction::NONE;

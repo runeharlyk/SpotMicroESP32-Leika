@@ -22,16 +22,16 @@ constexpr uint32_t YAW_DRIFTS = 16;
 /** One IMU reading in the body frame: x forward, y left, z up. */
 struct ImuSample {
     int64_t t_us = 0;
-    Vec3 accel {};          // m/s^2, specific force: +9.81 on z when level and still
-    Vec3 gyro {};           // rad/s
-    float gyroYaw = 0;      // rad: the gyro's z rate integrated over every read since the IMU started, in [-pi, pi]
-    Vec3 mag {};            // microtesla
+    Vec3 accel {};     // m/s^2, specific force: +9.81 on z when level and still
+    Vec3 gyro {};      // rad/s
+    float gyroYaw = 0; // rad: the gyro's z rate integrated over every read since the IMU started, in [-pi, pi]
+    Vec3 mag {};       // microtesla
     int64_t mag_t_us = 0;
     Vec3 gravity {0, 0, -1};
     Quat quat {1, 0, 0, 0};
-    Vec3 rpy {};            // roll, pitch, yaw (ZYX), rad
-    float temperature = 0;  // degrees Celsius
-    uint32_t valid = 0;     // ImuValid bits
+    Vec3 rpy {};           // roll, pitch, yaw (ZYX), rad
+    float temperature = 0; // degrees Celsius
+    uint32_t valid = 0;    // ImuValid bits
 };
 
 inline Vec3 mul(const Mat3 &m, const Vec3 &v) {
@@ -50,8 +50,9 @@ inline Mat3 mul(const Mat3 &a, const Mat3 &b) {
 inline Vec3 sub(const Vec3 &a, const Vec3 &b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
 
 inline Quat quatMul(const Quat &a, const Quat &b) {
-    return {a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
-            a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]};
+    return {
+        a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+        a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]};
 }
 
 inline Quat quatConj(const Quat &q) { return {q[0], -q[1], -q[2], -q[3]}; }
@@ -103,7 +104,7 @@ inline float tiltOf(const Vec3 &up) {
 inline Mat3 levellingRotation(const Vec3 &up) {
     const float length = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
     const float x = up[0] / length, y = up[1] / length, c = up[2] / length;
-    const float s2 = x * x + y * y;  // |up x z|^2, with up x z = (y, -x, 0)
+    const float s2 = x * x + y * y; // |up x z|^2, with up x z = (y, -x, 0)
     if (s2 < 1e-12f) return IDENTITY3;
     const float k = (1 - c) / s2;
     // I + [v]x + [v]x^2 * (1 - c) / |v|^2 for v = (y, -x, 0)
@@ -116,7 +117,7 @@ inline bool isRotation(const Mat3 &m, float tolerance) {
     const Mat3 product = mul(m, t);
     for (int i = 0; i < 9; i++)
         if (std::fabs(product[i] - IDENTITY3[i]) > tolerance) return false;
-    const float det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) +
-                      m[2] * (m[3] * m[7] - m[4] * m[6]);
+    const float det =
+        m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
     return std::fabs(det - 1) < tolerance;
 }

@@ -30,7 +30,7 @@ static ImuSample tilted(float degrees) {
     ImuSample imu;
     imu.valid = ImuValid::ACCEL | ImuValid::GYRO | ImuValid::ORIENTATION;
     const float rad = degrees * 3.14159265f / 180.0f;
-    imu.gravity = {0, std::sin(rad), -std::cos(rad)};  // rolled about x
+    imu.gravity = {0, std::sin(rad), -std::cos(rad)}; // rolled about x
     return imu;
 }
 
@@ -51,7 +51,7 @@ static void aRobotLyingOnItsSideDeactivates() {
         fake_timer::nowUs += 10000;
         motion.update(tilted(80), eGestureNone);
     }
-    CHECK(motion.mode() == socket_message_ModesEnum_STAND);  // 290 ms: a stumble may still right itself
+    CHECK(motion.mode() == socket_message_ModesEnum_STAND); // 290 ms: a stumble may still right itself
     fake_timer::nowUs += 20000;
     motion.update(tilted(80), eGestureNone);
     CHECK(motion.mode() == socket_message_ModesEnum_DEACTIVATED);
@@ -70,7 +70,7 @@ static void aTiltedOrKnockedRobotKeepsStanding() {
     CHECK(motion.mode() == socket_message_ModesEnum_STAND);
     for (int i = 0; i < 100; i++) {
         fake_timer::nowUs += 10000;
-        motion.update(ImuSample {}, eGestureNone);  // no IMU: nothing to tell a fall by
+        motion.update(ImuSample {}, eGestureNone); // no IMU: nothing to tell a fall by
     }
     CHECK(motion.mode() == socket_message_ModesEnum_STAND);
 }
@@ -144,7 +144,8 @@ static void withAVariantTheRobotStandsOnItsOwnGeometry() {
     CHECK(std::fabs(knees[0] - knees[1]) > 1);
 }
 
-// This firmware carries no policy: WALK_NN is refused even on the Mini with a working IMU, and the robot stays as it was.
+// This firmware carries no policy: WALK_NN is refused even on the Mini with a working IMU, and the robot stays as it
+// was.
 static void withoutAPolicyWalkNNIsRefused() {
     static_assert(!WALK_NN_POLICY, "built without a policy header");
     MotionService motion;
@@ -387,7 +388,7 @@ static void gesturesSitThenRest() {
     standAsPico(motion);
     tick(motion, eGestureDown);
     CHECK(motion.mode() == socket_message_ModesEnum_ANIMATE);
-    tick(motion, eGestureUp);  // still entering: discarded
+    tick(motion, eGestureUp); // still entering: discarded
     for (int i = 0; i < 150; i++) tick(motion);
     CHECK(motion.mode() == socket_message_ModesEnum_ANIMATE);
     CHECK(motion.animationStatus().state == anim::State::HOLD);
@@ -527,7 +528,8 @@ static anim::Pose crouchLiftingAFoot() {
 static void aShownPoseIsHeldAndEasedHomeOnStop() {
     MotionService motion;
     standAsPico(motion);
-    const float base = KIN_CONFIG_SPOTMICRO_ESP32_MINI.min_body_height + 0.5f * KIN_CONFIG_SPOTMICRO_ESP32_MINI.body_height_range;
+    const float base =
+        KIN_CONFIG_SPOTMICRO_ESP32_MINI.min_body_height + 0.5f * KIN_CONFIG_SPOTMICRO_ESP32_MINI.body_height_range;
     float stand[12], held[12];
     std::copy(motion.getAngles(), motion.getAngles() + 12, stand);
     poseAngles(crouchLiftingAFoot(), base, held);
@@ -548,7 +550,8 @@ static void aShownPoseIsHeldAndEasedHomeOnStop() {
 static void aLegChangingBetweenAFootAndJointsDoesNotJump() {
     MotionService motion;
     standAsPico(motion);
-    const float base = KIN_CONFIG_SPOTMICRO_ESP32_MINI.min_body_height + 0.5f * KIN_CONFIG_SPOTMICRO_ESP32_MINI.body_height_range;
+    const float base =
+        KIN_CONFIG_SPOTMICRO_ESP32_MINI.min_body_height + 0.5f * KIN_CONFIG_SPOTMICRO_ESP32_MINI.body_height_range;
     anim::Pose joints = crouchLiftingAFoot();
     joints.legs[2] = {true, {5, -30, 80}};
     float target[12];

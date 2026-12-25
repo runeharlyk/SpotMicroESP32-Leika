@@ -53,7 +53,7 @@ void features_request(const RuntimeFeatures &features, socket_message_FeaturesDa
 #if SOC_WIFI_SUPPORTED
     fd_res.espnow_controller_supported = true;
 #else
-    fd_res.espnow_controller_supported = false;  // the P4 has no radio of its own, so no ESP-NOW
+    fd_res.espnow_controller_supported = false; // the P4 has no radio of its own, so no ESP-NOW
 #endif
     fd_res.walk_nn = features.walkNN;
     fd_res.ota_download = USE_OTA_DOWNLOAD;

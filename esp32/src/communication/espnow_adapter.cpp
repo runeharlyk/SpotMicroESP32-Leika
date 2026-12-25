@@ -27,8 +27,10 @@ static wifi_interface_t interfaceFor(wifi_mode_t mode) { return (mode & WIFI_MOD
 void EspNowAdapter::follow(bool enabled) {
     if (!enabled) _startFailed = false;
     if (enabled == _running) return;
-    if (enabled) _running = start();
-    else stop();
+    if (enabled)
+        _running = start();
+    else
+        stop();
 }
 
 bool EspNowAdapter::start() {

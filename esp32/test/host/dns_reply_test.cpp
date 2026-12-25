@@ -21,7 +21,8 @@ static const uint8_t PORTAL[4] = {192, 168, 4, 1};
 
 // A query as a phone's resolver sends it, optionally with the EDNS record most resolvers add.
 static std::vector<uint8_t> query(const char *name, uint16_t type, bool edns = false) {
-    std::vector<uint8_t> packet = {0xAB, 0xCD, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, edns ? uint8_t(1) : uint8_t(0)};
+    std::vector<uint8_t> packet = {0xAB, 0xCD, 0x01, 0x00, 0x00, 0x01,
+                                   0x00, 0x00, 0x00, 0x00, 0x00, edns ? uint8_t(1) : uint8_t(0)};
     for (const char *label = name; *label;) {
         const char *end = std::strchr(label, '.');
         size_t length = end ? size_t(end - label) : std::strlen(label);
@@ -34,7 +35,9 @@ static std::vector<uint8_t> query(const char *name, uint16_t type, bool edns = f
     return packet;
 }
 
-static uint16_t field(const uint8_t *packet, size_t offset) { return uint16_t(packet[offset] << 8 | packet[offset + 1]); }
+static uint16_t field(const uint8_t *packet, size_t offset) {
+    return uint16_t(packet[offset] << 8 | packet[offset + 1]);
+}
 
 static size_t reply(const std::vector<uint8_t> &request, uint8_t *out, size_t size = DNS_MAX_PACKET_SIZE) {
     return dnsReply(request.data(), request.size(), PORTAL, out, size);

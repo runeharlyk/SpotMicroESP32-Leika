@@ -64,13 +64,13 @@ struct LegTarget {
 struct Keyframe {
     float time = 0.0f;
     int ease = LINEAR;
-    float body[6] = {0, 0, 0, 0, 0, 0};  // roll, pitch, yaw, x, y, z offsets
-    int legCount = 0;                    // 0 = every foot holds stance, else LEGS
+    float body[6] = {0, 0, 0, 0, 0, 0}; // roll, pitch, yaw, x, y, z offsets
+    int legCount = 0;                   // 0 = every foot holds stance, else LEGS
     LegTarget legs[LEGS];
 };
 
 struct Overlay {
-    ChannelKind kind = CHANNEL_NONE;  // channel is a BodyAxis for CHANNEL_BODY, else leg * 3 + axis
+    ChannelKind kind = CHANNEL_NONE; // channel is a BodyAxis for CHANNEL_BODY, else leg * 3 + axis
     int channel = 0;
     float amplitude = 0.0f;
     float frequency = 1.0f;
@@ -105,8 +105,8 @@ struct Clip {
     Overlay overlays[OVERLAY_MAX];
     int paramCount = 0;
     ParamSpec params[PARAM_MAX];
-    bool hasRideHeight = false;  // else the body stays at the height it had when the clip started
-    float rideHeight = 0.0f;     // mm, the body's height above the feet while playing
+    bool hasRideHeight = false; // else the body stays at the height it had when the clip started
+    float rideHeight = 0.0f;    // mm, the body's height above the feet while playing
 
     float duration() const { return keyframeCount > 0 ? keyframes[keyframeCount - 1].time : 0.0f; }
     float entrySeconds() const { return entryTime > 0.0f ? entryTime : DEFAULT_ENTRY_S; }
@@ -175,7 +175,8 @@ inline const char *validate(const Clip &c) {
         const Overlay &o = c.overlays[i];
         if (o.kind == CHANNEL_NONE) return "overlay needs exactly one channel";
         if (o.kind == CHANNEL_BODY && (o.channel < 0 || o.channel > 5)) return "overlay body_axis out of range";
-        if (o.kind == CHANNEL_FOOT && (o.channel < 0 || o.channel >= JOINTS)) return "overlay foot_channel out of range";
+        if (o.kind == CHANNEL_FOOT && (o.channel < 0 || o.channel >= JOINTS))
+            return "overlay foot_channel out of range";
         if (o.start < 0.0f || o.start >= o.end) return "overlay window must have 0 <= start < end";
         if (o.end > c.duration()) return "overlay end is after the last keyframe";
     }
@@ -307,8 +308,10 @@ inline void evaluate(const Clip &c, const float params[PARAM_COUNT], float t, Ki
         const Overlay &o = c.overlays[i];
         if (!(o.start <= t && t <= o.end)) continue;
         const float v = o.amplitude * params[OVERLAY_AMPLITUDE] * sinf(2.0f * (float)M_PI * o.frequency * t + o.phase);
-        if (o.kind == CHANNEL_BODY) body[o.channel] += v;
-        else footOverlay[o.channel / 3][o.channel % 3] += v;
+        if (o.kind == CHANNEL_BODY)
+            body[o.channel] += v;
+        else
+            footOverlay[o.channel / 3][o.channel % 3] += v;
     }
     for (int a = 0; a < 6; ++a) body[a] *= params[BODY_PARAM_FOR_AXIS[a]];
     for (int a = 0; a < 6; ++a) out.body[a] = body[a];
@@ -434,7 +437,8 @@ class Player {
 
     const Pose &update(float dt) {
         if (state_ == State::IDLE) return lastPose_;
-        if (state_ == State::ENTRY || state_ == State::EXIT) advanceBlend(dt);
+        if (state_ == State::ENTRY || state_ == State::EXIT)
+            advanceBlend(dt);
         else if (state_ == State::HOLD)
             evaluate(*clip_, params_, clip_->duration(), kin_, stance(), playBase_, lastPose_);
         else
@@ -549,10 +553,11 @@ class Player {
             return;
         }
         evaluate(*clip_, params_, duration, kin_, stance(), playBase_, lastPose_);
-        if (clip_->holdEnd) state_ = State::HOLD;
+        if (clip_->holdEnd)
+            state_ = State::HOLD;
         else
             stop();
     }
 };
 
-}  // namespace anim
+} // namespace anim

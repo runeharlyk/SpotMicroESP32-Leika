@@ -47,7 +47,8 @@ static ServoWrite tick(ServoController &controller) {
 
 // Ticks until every servo is switched on and has had time for its jump.
 static void startUp(ServoController &controller) {
-    for (int i = 0; i < 300 && (tick(controller), controller.startingUp()); i++) {}
+    for (int i = 0; i < 300 && (tick(controller), controller.startingUp()); i++) {
+    }
 }
 
 static int drivenChannels() {
@@ -175,7 +176,8 @@ static void theJointsMoveNoFasterThanTheServos() {
     std::copy(controller.outputAngles(), controller.outputAngles() + 12, start);
     CHECK(controller.calculatePWM(1.0f));
     for (int i = 0; i < 12; i++)
-        CHECK(std::fabs(controller.outputAngles()[i] - start[i]) <= SERVO_MAX_SPEED_DEG_S * ServoController::MAX_TICK_S + 1e-3f);
+        CHECK(std::fabs(controller.outputAngles()[i] - start[i]) <=
+              SERVO_MAX_SPEED_DEG_S * ServoController::MAX_TICK_S + 1e-3f);
     I2CBus::instance().end();
 }
 
@@ -237,7 +239,8 @@ static void aTargetPastTheTravelIsHeldAtItsEnd() {
     // The Pico's knee folds further than the full-size robot's.
     controller.useJointModel(&JOINT_MODEL_SPOTMICRO_ESP32_MINI);
     settle(controller, beyond, settled);
-    for (int i = 2; i < 12; i += 3) CHECK(std::fabs(settled[i] - JOINT_MODEL_SPOTMICRO_ESP32_MINI.travel[2].max) < 1e-3f);
+    for (int i = 2; i < 12; i += 3)
+        CHECK(std::fabs(settled[i] - JOINT_MODEL_SPOTMICRO_ESP32_MINI.travel[2].max) < 1e-3f);
     I2CBus::instance().end();
 }
 
@@ -282,7 +285,7 @@ static void aSwitchedJointModelIsUsedAndReported() {
     fake_i2c::reset();
     I2CBus::instance().begin(21, 22);
     static ServoController controller;
-    wireReversed(controller);  // also the Leika's joint model
+    wireReversed(controller); // also the Leika's joint model
     CHECK(controller.calculatePWM(0.01f));
     const uint16_t leikaKnee = controller.outputPwm()[2];
     controller.useJointModel(&JOINT_MODEL_SPOTMICRO_ESP32_MINI);
@@ -341,7 +344,8 @@ static void aBoardThatLostPowerIsStartedAgain() {
     chip[0x00] = 0x11;
     chip[0xFE] = 0x1E;
     fake_i2c::absent.clear();
-    while (!tick(controller).ok && fake_timer::nowUs < 100000000) {}
+    while (!tick(controller).ok && fake_timer::nowUs < 100000000) {
+    }
     CHECK(!asleep());
     CHECK(chip[0x00] & 0x20);
     CHECK(chip[0xFE] == 131);
@@ -396,10 +400,11 @@ static void aWriteReportsItsBurstsTimeOnTheBus() {
     CHECK(write.ok && write.bus.transferUs == 1100 && write.bus.waitUs == 0);
     fake_i2c::absent = {0x40};
     for (int i = 0; i < 3; i++) CHECK(!tick(controller).ok);
-    fake_i2c::registers[0x40] = {};  // lost power: it answers asleep, without auto-increment
+    fake_i2c::registers[0x40] = {}; // lost power: it answers asleep, without auto-increment
     fake_i2c::absent.clear();
     ServoWrite restarted;
-    while (!(restarted = tick(controller)).ok && fake_timer::nowUs < 100000000) {}
+    while (!(restarted = tick(controller)).ok && fake_timer::nowUs < 100000000) {
+    }
     CHECK(fake_i2c::registers[0x40][0x00] & 0x20);
     CHECK(restarted.bus.transferUs == 1100);
     I2CBus::instance().end();

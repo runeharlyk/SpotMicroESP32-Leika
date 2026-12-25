@@ -24,7 +24,7 @@ class MotionState {
     // so the loop stays damped: in the simulation an 8 degree slope is levelled to 0.5 degrees 4 s after the
     // compensation starts, without overshoot, where a gain of 20/s overshoots (not yet tried on the robot). The step
     // is capped so a long gap between ticks cannot kick it.
-    static constexpr float IMU_INTEGRAL_GAIN = 1.0f;  // 1/s
+    static constexpr float IMU_INTEGRAL_GAIN = 1.0f; // 1/s
     static constexpr float MAX_INTEGRATION_DT = 0.05f;
     float omega_integral = 0, psi_integral = 0;
 
@@ -58,9 +58,9 @@ class MotionState {
         follow(body_dampers.ym, body_state.ym, target_body_state.ym, dt);
         follow(body_dampers.zm, body_state.zm, target_body_state.zm, dt);
         follow(body_dampers.phi, body_state.phi, target_body_state.phi, dt);
-        const float target_psi =
-            imuCompensate ? levelTarget(target_body_state.psi, psi_offset, psi_integral, kin->max_pitch, dt)
-                          : clamp(target_body_state.psi, -kin->max_pitch, kin->max_pitch);
+        const float target_psi = imuCompensate
+                                     ? levelTarget(target_body_state.psi, psi_offset, psi_integral, kin->max_pitch, dt)
+                                     : clamp(target_body_state.psi, -kin->max_pitch, kin->max_pitch);
         const float target_omega =
             imuCompensate ? levelTarget(target_body_state.omega, omega_offset, omega_integral, kin->max_roll, dt)
                           : clamp(target_body_state.omega, -kin->max_roll, kin->max_roll);

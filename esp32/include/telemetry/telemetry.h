@@ -26,7 +26,7 @@ inline void imuToProto(const ImuSample &sample, socket_message_ImuSample &proto)
 class Telemetry {
   public:
     static constexpr size_t RING_TICKS = 64;
-    static constexpr size_t BATCH_TICKS = 10;  // socket_message.TelemetryBatch.ticks max_count
+    static constexpr size_t BATCH_TICKS = 10; // socket_message.TelemetryBatch.ticks max_count
     static_assert(BATCH_TICKS == sizeof(socket_message_TelemetryBatch::ticks) / sizeof(socket_message_TickSample));
 
     void setRecording(bool recording) { _recording.store(recording, std::memory_order_relaxed); }

@@ -51,4 +51,4 @@ inline Reply controlReply(Opcode received, const uint8_t *payload, size_t len) {
     }
 }
 
-}  // namespace ws_frame
+} // namespace ws_frame

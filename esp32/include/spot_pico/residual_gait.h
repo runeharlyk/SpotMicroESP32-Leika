@@ -20,7 +20,7 @@ constexpr float SPEED = 0.5f;
 constexpr float STEP_HEIGHT = 0.5f * MINI.max_step_height;
 constexpr float STEP_DEPTH = 0.002f;
 
-constexpr float TROT_OFFSET[LEG_COUNT] = {0.5f, 0.f, 0.f, 0.5f};  // fr, fl, rr, rl: walk_state.h's fl, fr, rl, rr
+constexpr float TROT_OFFSET[LEG_COUNT] = {0.5f, 0.f, 0.f, 0.5f}; // fr, fl, rr, rl: walk_state.h's fl, fr, rl, rr
 constexpr float TROT_STAND_FRAC = 0.75f;
 constexpr float TROT_SPEED_FACTOR = 2.f;
 
@@ -70,7 +70,8 @@ namespace detail {
 inline float bezierAt(const float (&points)[12], float phase) {
     float value = 0.f;
     for (int i = 0; i < 12; ++i)
-        value += BEZIER_COMBINATORIAL[i] * std::pow(phase, (float)i) * std::pow(1.f - phase, (float)(11 - i)) * points[i];
+        value +=
+            BEZIER_COMBINATORIAL[i] * std::pow(phase, (float)i) * std::pow(1.f - phase, (float)(11 - i)) * points[i];
     return value;
 }
 

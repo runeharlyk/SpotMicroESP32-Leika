@@ -60,8 +60,9 @@ static Settings withPins(int sda, int scl, int frequency = 100000) {
 
 struct Robot {
     StatefulService<Settings> service;
-    FSPersistencePB<Settings> persistence {readSettings, updateSettings, &service, FILE_PATH,
-                                           api_PeripheralSettings_fields, api_PeripheralSettings_size, defaults()};
+    FSPersistencePB<Settings> persistence {
+        readSettings, updateSettings, &service, FILE_PATH, api_PeripheralSettings_fields, api_PeripheralSettings_size,
+        defaults()};
     StatefulProtoHandler<Settings, Settings> protoHandler {readSettings, updateSettings, &service,
                                                            api_PeripheralSettings_fields};
     int reconfigurations = 0;
@@ -178,8 +179,9 @@ static void settingsStoredAsZeroBytesLoad() {
     fresh();
     write(FILE_PATH, {});
     StatefulService<Settings> service;
-    FSPersistencePB<Settings> persistence {readSettings, acceptSettings, &service, FILE_PATH,
-                                           api_PeripheralSettings_fields, api_PeripheralSettings_size, defaults()};
+    FSPersistencePB<Settings> persistence {
+        readSettings, acceptSettings, &service, FILE_PATH, api_PeripheralSettings_fields, api_PeripheralSettings_size,
+        defaults()};
     persistence.readFromFS();
     Settings loaded;
     service.read([&](const Settings &state) { loaded = state; });

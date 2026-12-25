@@ -13,7 +13,7 @@ namespace ota_image {
 
 struct BoardDescription {
     uint32_t magic;
-    char board[28];  // the PlatformIO env
+    char board[28]; // the PlatformIO env
 };
 
 constexpr size_t APP_DESC_OFFSET = 24 + 8;
@@ -22,7 +22,7 @@ constexpr size_t BOARD_DESC_OFFSET = APP_DESC_OFFSET + APP_DESC_SIZE;
 constexpr size_t HEAD_SIZE = BOARD_DESC_OFFSET + sizeof(BoardDescription);
 constexpr uint8_t IMAGE_MAGIC = 0xE9;
 constexpr uint32_t APP_DESC_MAGIC = 0xABCD5432;
-constexpr uint32_t BOARD_DESC_MAGIC = 0x44424B4C;  // "LKBD", also read by esp32/scripts/image_board.py
+constexpr uint32_t BOARD_DESC_MAGIC = 0x44424B4C; // "LKBD", also read by esp32/scripts/image_board.py
 
 constexpr BoardDescription describe(const char *board) {
     BoardDescription description {BOARD_DESC_MAGIC, {}};
@@ -44,4 +44,4 @@ inline bool isForAnotherBoard(const uint8_t (&head)[HEAD_SIZE], const char *boar
            std::strncmp(description.board, board, sizeof(description.board)) != 0;
 }
 
-}  // namespace ota_image
+} // namespace ota_image

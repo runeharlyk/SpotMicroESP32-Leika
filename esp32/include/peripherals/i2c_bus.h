@@ -64,7 +64,7 @@ class I2CBus {
     void end() {
         Lock lock(_mutex);
         if (_initialized) {
-            for (auto &[address, device] : _devices) i2c_master_bus_rm_device(device);
+            for (auto& [address, device] : _devices) i2c_master_bus_rm_device(device);
             _devices.clear();
             i2c_del_master_bus(_bus);
             _bus = NULL;
@@ -77,9 +77,8 @@ class I2CBus {
     i2c_master_bus_handle_t busHandle() const { return _bus; }
 
     esp_err_t writeBytes(uint8_t addr, const uint8_t* data, size_t len) {
-        return transfer(addr, [&](i2c_master_dev_handle_t device) {
-            return i2c_master_transmit(device, data, len, TIMEOUT_MS);
-        });
+        return transfer(
+            addr, [&](i2c_master_dev_handle_t device) { return i2c_master_transmit(device, data, len, TIMEOUT_MS); });
     }
 
     /** Where a transfer's time went, in esp_timer microseconds: waiting while another task held the bus, then on it. */
@@ -133,7 +132,7 @@ class I2CBus {
     std::vector<DeviceErrors> errors() {
         Lock lock(_mutex);
         std::vector<DeviceErrors> devices;
-        for (const auto &[address, counts] : _errors) devices.push_back({address, counts.nacks, counts.timeouts});
+        for (const auto& [address, counts] : _errors) devices.push_back({address, counts.nacks, counts.timeouts});
         return devices;
     }
 
@@ -187,7 +186,7 @@ class I2CBus {
     uint32_t _recoveries = 0;
 
     template <typename Transfer>
-    esp_err_t transfer(uint8_t addr, Transfer &&run, Timing *timing = nullptr) {
+    esp_err_t transfer(uint8_t addr, Transfer&& run, Timing* timing = nullptr) {
         const int64_t requested = timing ? esp_timer_get_time() : 0;
         Lock lock(_mutex);
         i2c_master_dev_handle_t device;
@@ -214,9 +213,11 @@ class I2CBus {
         const bool spentTimeout = now - startUs >= (TIMEOUT_MS - portTICK_PERIOD_MS) * 1000LL;
         const bool sdaHeld = gpio_get_level(_sda) == 0;
         const bool sclHeld = gpio_get_level(_scl) == 0;
-        ErrorCounts &counts = _errors[addr];
-        if (err == ESP_ERR_TIMEOUT || spentTimeout || sdaHeld || sclHeld) counts.timeouts++;
-        else counts.nacks++;
+        ErrorCounts& counts = _errors[addr];
+        if (err == ESP_ERR_TIMEOUT || spentTimeout || sdaHeld || sclHeld)
+            counts.timeouts++;
+        else
+            counts.nacks++;
         // A held SCL is a device stretching the clock, or one without power clamping both lines: no pulses free it.
         if (sdaHeld && !sclHeld && now >= _nextRecoveryUs) {
             _nextRecoveryUs = now + RECOVERY_INTERVAL_US;
@@ -253,7 +254,7 @@ class I2CBus {
     }
 
     // Called with the lock held.
-    esp_err_t deviceAt(uint8_t addr, i2c_master_dev_handle_t &device) {
+    esp_err_t deviceAt(uint8_t addr, i2c_master_dev_handle_t& device) {
         if (!_initialized) return ESP_ERR_INVALID_STATE;
         auto known = _devices.find(addr);
         if (known != _devices.end()) {

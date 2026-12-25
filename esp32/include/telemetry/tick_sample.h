@@ -20,9 +20,9 @@ inline uint32_t tickPartUs(int64_t us) { return std::clamp<int64_t>(us, 0, UINT1
 struct TickTimes {
     uint32_t seq;
     int64_t start;
-    int64_t previousStart;  // 0 for the first tick
-    int64_t computed;       // just before the servo write
-    int64_t written;        // just after it
+    int64_t previousStart; // 0 for the first tick
+    int64_t computed;      // just before the servo write
+    int64_t written;       // just after it
 };
 
 /** One control tick as the simulation needs it; angles leave the robot in radians. */

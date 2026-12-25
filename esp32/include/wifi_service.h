@@ -64,7 +64,8 @@ class WiFiService : public StatefulService<WiFiSettings> {
     uint32_t _nextAttemptAt {0};
     uint32_t _nextNetwork {0};
     uint32_t _connectingTo {0};
-    // The saved networks in the order the last scan ranked them, and the next to try; used when the strongest is preferred.
+    // The saved networks in the order the last scan ranked them, and the next to try; used when the strongest is
+    // preferred.
     uint32_t _order[sizeof(WiFiSettings::wifi_networks) / sizeof(WiFiNetwork)] {};
     size_t _orderCount {0};
     size_t _orderPos {0};

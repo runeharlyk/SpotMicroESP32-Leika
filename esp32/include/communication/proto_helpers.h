@@ -51,7 +51,13 @@ DEFINE_MESSAGE_TRAITS(FSUploadComplete, fs_upload_complete)
 
 #undef DEFINE_MESSAGE_TRAITS
 
-#define DEFINE_API_MESSAGE_TRAITS(DataType, field)                                                              template <>                                                                                                 struct MessageTraits<api_##DataType> {                                                                          static constexpr pb_size_t tag = socket_message_Message_##field##_tag;                                      static void assign(socket_message_Message& msg, const api_##DataType& data) { msg.message.field = data; }         static const api_##DataType& access(const socket_message_Message& msg) { return msg.message.field; }        };
+#define DEFINE_API_MESSAGE_TRAITS(DataType, field)                                                                \
+    template <>                                                                                                   \
+    struct MessageTraits<api_##DataType> {                                                                        \
+        static constexpr pb_size_t tag = socket_message_Message_##field##_tag;                                    \
+        static void assign(socket_message_Message& msg, const api_##DataType& data) { msg.message.field = data; } \
+        static const api_##DataType& access(const socket_message_Message& msg) { return msg.message.field; }      \
+    };
 
 DEFINE_API_MESSAGE_TRAITS(WifiStatus, wifi_status)
 DEFINE_API_MESSAGE_TRAITS(ServoSettings, stored_servo_settings)
@@ -82,7 +88,8 @@ class ProtoDecoder {
         };
     }
 
-    /** Decodes one message and hands it to its handler; whatever decoding allocated is freed once the handler returns. */
+    /** Decodes one message and hands it to its handler; whatever decoding allocated is freed once the handler returns.
+     */
     bool decode(const uint8_t* data, size_t len, int clientId) {
         pb_istream_t stream = pb_istream_from_buffer(data, len);
 

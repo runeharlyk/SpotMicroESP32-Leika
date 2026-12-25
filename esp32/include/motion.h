@@ -53,10 +53,10 @@ class MotionService {
     /** Where the last update()'s time went, in esp_timer microseconds; parts it did not run are 0. */
     struct Timing {
         int64_t totalUs = 0;
-        int64_t stepUs = 0;        // the state's step, with its IMU input
+        int64_t stepUs = 0; // the state's step, with its IMU input
         int64_t odometryUs = 0;
-        int64_t goalUs = 0;        // driving a goal, its stop step included
-        int64_t kinematicsUs = 0;  // the joint angles: the inverse kinematics, the state's own or the clip's
+        int64_t goalUs = 0;       // driving a goal, its stop step included
+        int64_t kinematicsUs = 0; // the joint angles: the inverse kinematics, the state's own or the clip's
     };
     const Timing& timing() const { return lastTiming; }
 
@@ -140,8 +140,8 @@ class MotionService {
     // Every mode change, from the app or a gesture, goes through here.
     void setMode(socket_message_ModesEnum mode);
     void applyMode(socket_message_ModesEnum mode);
-    void startAnimation(const MotionInbox::Play &play);
-    void holdPose(const anim::Pose &pose);
+    void startAnimation(const MotionInbox::Play& play);
+    void holdPose(const anim::Pose& pose);
     void enterAnimate();
     void recordAnimationStatus();
     void layBodyToRest();

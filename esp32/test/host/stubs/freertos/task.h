@@ -1,7 +1,7 @@
 #pragma once
 // Host stand-in for the FreeRTOS task API the firmware's host-tested headers use: vTaskDelay counts the ticks slept
-// instead of sleeping, xTaskDelayUntil sleeps on the test's own tick count, and each core's idle task has a run time the
-// test sets.
+// instead of sleeping, xTaskDelayUntil sleeps on the test's own tick count, and each core's idle task has a run time
+// the test sets.
 #include <freertos/FreeRTOS.h>
 #include <cstdint>
 

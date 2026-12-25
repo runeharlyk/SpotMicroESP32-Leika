@@ -129,4 +129,4 @@ class Ranger {
     uint32_t _slotStartUs = 0;
 };
 
-}  // namespace sonar
+} // namespace sonar

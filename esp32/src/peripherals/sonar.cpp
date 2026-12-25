@@ -81,9 +81,7 @@ void SonarPins::trigger(int sensor) {
     gpio_set_level(_wiring[sensor].trigger, 0);
 }
 
-bool SonarPins::echoHigh(int sensor) const {
-    return _wiring[sensor].enabled && gpio_get_level(_wiring[sensor].echo);
-}
+bool SonarPins::echoHigh(int sensor) const { return _wiring[sensor].enabled && gpio_get_level(_wiring[sensor].echo); }
 
 sonar::Echo SonarPins::echo(int sensor) const {
     const Capture &capture = _captures[sensor];

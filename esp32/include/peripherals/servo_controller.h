@@ -27,7 +27,7 @@ enum class SERVO_CONTROL_STATE { DEACTIVATED, PWM, ANGLE };
 struct ServoWrite {
     bool attempted = false;
     bool ok = false;
-    I2CBus::Timing bus;  // the burst to the board
+    I2CBus::Timing bus; // the burst to the board
 };
 
 class ServoController : public StatefulService<ServoSettings> {
@@ -53,7 +53,8 @@ class ServoController : public StatefulService<ServoSettings> {
     /** Whether limp servos are still being switched on one after another; for the control task. */
     bool startingUp() const { return _startUp.running(); }
 
-    /** How fast the servos turn a joint at the supply the settings hold (deg/s); a new supply holds from the next tick. */
+    /** How fast the servos turn a joint at the supply the settings hold (deg/s); a new supply holds from the next tick.
+     */
     float speedLimit() const {
         float limit = SERVO_MAX_SPEED_DEG_S;
         read([&](const ServoSettings &settings) { limit = servoSpeedLimit(servoSupplyVolts(settings)); });
@@ -131,11 +132,9 @@ class ServoController : public StatefulService<ServoSettings> {
         const float maxStep = speedLimit() * std::clamp(dt, 0.0f, MAX_TICK_S);
         for (size_t i = 0; i < SERVO_COUNT; i++)
             angles[i] = _startUp.started(i) ? slewToward(angles[i], target_angles[i], maxStep) : target_angles[i];
-        return writeJoints(
-            [&](const ServoSettings &settings, size_t i) {
-                return servoPwm(*model, i, settings.servos[i].center_pwm, angles[i]);
-            },
-            timing);
+        return writeJoints([&](const ServoSettings &settings,
+                               size_t i) { return servoPwm(*model, i, settings.servos[i].center_pwm, angles[i]); },
+                           timing);
     }
 
     // Each joint's PWM goes to its channel; the channels of joints not switched on yet and those no joint uses are

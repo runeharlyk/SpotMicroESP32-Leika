@@ -65,7 +65,8 @@ inline StateUpdateResult PeripheralsConfiguration_update(const PeripheralsConfig
     const api_LedSettings led = proto.has_ws2812 ? proto.ws2812 : effectiveLedSettings(settings);
     const api_ImuSettings imu = proto.has_imu ? proto.imu : effectiveImuSettings(settings);
     const std::array<api_SonarSettings, 2> sonars = sonarSettingsAfter(proto, settings);
-    const api_PowerSensorSettings power = proto.has_power_sensor ? proto.power_sensor : effectivePowerSettings(settings);
+    const api_PowerSensorSettings power =
+        proto.has_power_sensor ? proto.power_sensor : effectivePowerSettings(settings);
     settings = proto;
     settings.has_imu = true;
     settings.imu = imu;
@@ -93,15 +94,16 @@ inline bool sonarTriggerPin(int32_t pin) { return usableOutputPin(pin) && !camer
 inline bool sonarEchoPin(int32_t pin) { return usableInputPin(pin) && !cameraPin(pin); }
 
 /** Why the sonars cannot run beside the I2C bus and the strip `led` on this board, or nullptr. */
-inline const char* sonarProblem(const std::array<api_SonarSettings, 2>& sonars, const PeripheralsConfiguration& settings,
-                                const api_LedSettings& led) {
+inline const char* sonarProblem(const std::array<api_SonarSettings, 2>& sonars,
+                                const PeripheralsConfiguration& settings, const api_LedSettings& led) {
     return sonarPinProblem(sonars, {settings.sda, settings.scl, led.enabled ? led.pin : -1},
                            {sonarTriggerPin, sonarEchoPin});
 }
 
 // A save from the app is refused for a strip or sonars it cannot drive; a stored file is loaded as it is, and such a
 // strip is left dark and such sonars off, so a file moved to another board does not lose the other settings. The
-// stored strip stands for the one driven: a strip that could not be driven at boot stays dark however often it is saved.
+// stored strip stands for the one driven: a strip that could not be driven at boot stays dark however often it is
+// saved.
 inline StateUpdateResult PeripheralsConfiguration_save(const PeripheralsConfiguration& proto,
                                                        PeripheralsConfiguration& settings) {
     const api_LedSettings stored = effectiveLedSettings(settings);

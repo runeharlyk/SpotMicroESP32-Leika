@@ -11,7 +11,7 @@
  */
 class FallDetector {
   public:
-    static constexpr float FALL_TILT_RAD = 1.0471976f;  // 60 degrees
+    static constexpr float FALL_TILT_RAD = 1.0471976f; // 60 degrees
     static constexpr int64_t FALL_HOLD_US = 300000;
 
     /** Whether the robot has fallen, given the latest sample; a sample without an orientation tells nothing. */

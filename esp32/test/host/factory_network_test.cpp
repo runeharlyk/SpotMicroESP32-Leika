@@ -43,7 +43,7 @@ static void aNewSecretIsAddedOnce() {
 static void aDeletedNetworkStaysDeleted() {
     api_WifiSettings settings = withNetworks({});
     applyFactoryNetwork(settings, "HomeNet", "secret-1");
-    settings.wifi_networks_count = 0;  // removed in the app
+    settings.wifi_networks_count = 0; // removed in the app
     CHECK(!applyFactoryNetwork(settings, "HomeNet", "secret-1"));
     CHECK(settings.wifi_networks_count == 0);
 }
@@ -68,7 +68,7 @@ static void aFullListIsLeftAloneAndRetriedLater() {
     api_WifiSettings settings = withNetworks({"A", "B", "C", "D", "E"});
     CHECK(!applyFactoryNetwork(settings, "HomeNet", "secret-1"));
     CHECK(settings.wifi_networks_count == 5);
-    settings.wifi_networks_count = 4;  // a slot freed in the app
+    settings.wifi_networks_count = 4; // a slot freed in the app
     CHECK(applyFactoryNetwork(settings, "HomeNet", "secret-1"));
     CHECK(std::strcmp(settings.wifi_networks[4].ssid, "HomeNet") == 0);
 }

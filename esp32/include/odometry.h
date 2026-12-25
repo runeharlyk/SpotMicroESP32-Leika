@@ -50,7 +50,8 @@ class KinematicOdometry {
         float lowest = body.feet[0][1];
         for (int leg = 1; leg < 4; leg++) lowest = std::min(lowest, body.feet[leg][1]);
         // The body stands at (xm, zm) in the feet's frame (x forward, y up, z left: the left legs mount at +z), turned
-        // by phi about the vertical, clockwise (YAW_TO_PHI in animation.h): it sees the feet turned by phi the other way.
+        // by phi about the vertical, clockwise (YAW_TO_PHI in animation.h): it sees the feet turned by phi the other
+        // way.
         const float c = std::cos(body.phi * DEG2RAD_F), s = std::sin(body.phi * DEG2RAD_F);
         for (int leg = 0; leg < 4; leg++) {
             const float forward = body.feet[leg][0] - body.xm, left = body.feet[leg][2] - body.zm;
@@ -252,7 +253,7 @@ class FusedOdometry {
     OdometryEstimate current;
     float bias = 0;
     float biasVariance = BIAS_PRIOR * BIAS_PRIOR;
-    float motionVariance = 0; // of the feet's rate, from their motion
+    float motionVariance = 0;         // of the feet's rate, from their motion
     std::array<float, 3> lastPose {}; // the body's phi, xm and zm
     float poseVariance = 0;           // of the yaw rate the pose's motion leaves the gyro, as motionVariance
 

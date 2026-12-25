@@ -23,8 +23,8 @@ static int failures = 0;
 constexpr float DT = 0.01f;
 
 struct StanceHeights {
-    float highest = -INFINITY;     // the highest a stance foot stood above its standing height, m
-    float deepestLiftOff = 0.0f;   // the furthest from standing height a foot left the ground at, m
+    float highest = -INFINITY;   // the highest a stance foot stood above its standing height, m
+    float deepestLiftOff = 0.0f; // the furthest from standing height a foot left the ground at, m
 };
 
 // Walks steadily on `lx`, `ly` and watches each foot's height while the gait has it on the ground.

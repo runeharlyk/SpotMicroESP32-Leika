@@ -48,7 +48,7 @@ static void anUnknownStoredVariantCountsAsNone() {
 
 static void renamingKeepsTheVariantAndChoosingKeepsTheName() {
     RobotService robot;
-    robot.begin();  // no file on the host: the factory name
+    robot.begin(); // no file on the host: the factory name
     CHECK(robot.chooseVariant(socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI));
     CHECK(robot.rename("Pico Two"));
     CHECK(robot.variant() == socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI);
@@ -59,7 +59,7 @@ static void renamingKeepsTheVariantAndChoosingKeepsTheName() {
 
 static void onlyAVariantTheFirmwareDrivesCanBeChosen() {
     RobotService robot;
-    robot.begin();  // no file on the host: the factory name
+    robot.begin(); // no file on the host: the factory name
     CHECK(robot.chooseVariant(socket_message_KinematicsVariant_SPOTMICRO_ESP32));
     CHECK(!robot.chooseVariant(socket_message_KinematicsVariant_KINEMATICS_VARIANT_UNSET));
     CHECK(!robot.chooseVariant(static_cast<KinematicsVariant>(9)));

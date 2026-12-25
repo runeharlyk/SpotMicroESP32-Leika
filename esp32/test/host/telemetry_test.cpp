@@ -35,7 +35,7 @@ static void batchesAreWholeAndContiguous() {
     CHECK(batch.batch_seq == 0 && batch.ticks_count == 10 && batch.ticks[0].seq == 0 && batch.ticks[9].seq == 9);
     CHECK(telemetry.takeBatch(batch));
     CHECK(batch.batch_seq == 1 && batch.ticks[0].seq == 10);
-    CHECK(!telemetry.takeBatch(batch));  // five left: not a whole batch yet
+    CHECK(!telemetry.takeBatch(batch)); // five left: not a whole batch yet
     for (uint32_t i = 25; i < 30; i++) telemetry.record(tick(i));
     CHECK(telemetry.takeBatch(batch));
     CHECK(batch.batch_seq == 2 && batch.ticks[0].seq == 20 && batch.ticks[9].seq == 29);

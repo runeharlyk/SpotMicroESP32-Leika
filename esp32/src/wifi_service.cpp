@@ -259,4 +259,3 @@ void WiFiService::configureNetwork(const WiFiNetwork &network, const char *hostn
     WiFi.setTxPower(8);
 #endif
 }
-

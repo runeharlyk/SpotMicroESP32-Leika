@@ -178,14 +178,13 @@ struct Wire {
     std::deque<std::function<void()>> queued;
 
     void attach(FileSystemWS::FileSystemHandler &handler) {
-        handler.setSendCallbacks(
-            [this](const socket_message_FSDownloadMetadata &m, int) { metadata.push_back(m); },
-            [this](const socket_message_FSDownloadData &d, int) {
-                chunks.emplace_back(d.data->bytes, d.data->bytes + d.data->size);
-                chunkIndices.push_back(d.chunk_index);
-            },
-            [this](const socket_message_FSDownloadComplete &c, int) { completes.push_back(c); },
-            [](const socket_message_FSUploadComplete &, int) {});
+        handler.setSendCallbacks([this](const socket_message_FSDownloadMetadata &m, int) { metadata.push_back(m); },
+                                 [this](const socket_message_FSDownloadData &d, int) {
+                                     chunks.emplace_back(d.data->bytes, d.data->bytes + d.data->size);
+                                     chunkIndices.push_back(d.chunk_index);
+                                 },
+                                 [this](const socket_message_FSDownloadComplete &c, int) { completes.push_back(c); },
+                                 [](const socket_message_FSUploadComplete &, int) {});
         handler.setScheduling(
             [this](std::function<void()> work) {
                 queued.push_back(std::move(work));
