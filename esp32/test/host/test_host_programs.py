@@ -35,6 +35,7 @@ PROGRAMS = {
     "odometry_test.cpp": [os.path.join(REPO, "esp32", "src", "motion.cpp")],
     "goal_controller_test.cpp": [],
     "motion_goal_test.cpp": [os.path.join(REPO, "esp32", "src", "motion.cpp")],
+    "heading_hold_test.cpp": [os.path.join(REPO, "esp32", "src", "motion.cpp")],
     "spot_pico_test.cpp": [],
     "walk_nn_test.cpp": [os.path.join(REPO, "esp32", "src", "motion.cpp")],
     "servo_output_test.cpp": [],

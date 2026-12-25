@@ -20,6 +20,7 @@
 #include <gesture_control.h>
 #include <fall_detector.h>
 #include <goal_controller.h>
+#include <heading_hold.h>
 #include <odometry.h>
 #include <variant.h>
 #include <atomic>
@@ -150,6 +151,9 @@ class MotionService {
     void cancelGoal();
     void resumeAutoGait();
     void driveGoal(const BodyStep& step, float dt);
+    void holdHeading(const BodyStep& step, float dt);
+    void releaseHeading();
+    void steer();
     void recordGoalStatus();
     void switchVariant(KinematicsVariant variant);
     bool walkNNAllowed() const;
@@ -165,6 +169,8 @@ class MotionService {
 
     CommandMsg command = {0, 0, 0, 0, 0, 0, 0};
     int64_t commandRxUs = 0;
+    HeadingHold headingHold;
+    float headingStick = 0;
     bool linkLostNow = false;
     FallDetector fallDetector;
 

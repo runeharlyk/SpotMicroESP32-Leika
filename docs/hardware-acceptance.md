@@ -113,6 +113,9 @@ Write every outcome, failures included, into a new section above, headed with th
 
 - **AUTO's walked speed at the swap, on the floor:** the swap itself passed on the stand on 2026-10-28; on the floor walk just below and just above a fifth of the stick, with a standstill between, against a tape measure.
   Expected: the commanded speed does not jump at the swap, while the Pico's reach limit leaves the crawl at its full stroke about 0.82 of it, so the walked speed still rises about 1.2 times there (`docs/motion_system.md`, AUTO gait).
+- **The heading hold:** on a robot whose gyro is calibrated, walk straight along a line for 2 m with "Hold heading" off and again with it on, in both gaits; then turn, let the turn stick go and walk on.
+  Expected: with the hold it stays along the line, does not weave, and after the turn walks on where it points.
+  Record: the angle off the line at the end of each.
 - **A new step height mid-walk:** walk forward and move the step height slider from 0.25 to 1.
   Expected: the raised feet rise over about a third of a second instead of jumping.
 - **The sticks over Bluetooth:** drive from the app over Bluetooth on the stand, then on the floor.

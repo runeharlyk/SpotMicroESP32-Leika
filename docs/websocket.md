@@ -37,7 +37,7 @@ A frame that does not decode, or whose member has no handler, is logged and drop
 
 | Field             | Tag | Effect                                                                                       |
 | ----------------- | --- | -------------------------------------------------------------------------------------------- |
-| `controller_data` | 250 | Sticks `left` and `right` in [-1, 1]; `height`, `speed` and `s1` in [0, 1]. Values outside the range are clamped |
+| `controller_data` | 250 | Sticks `left` and `right` in [-1, 1]; `height`, `speed` and `s1` in [0, 1]. Values outside the range are clamped. `hold_heading` keeps a walk's heading while its turn stick is centred |
 | `mode`            | 130 | Sets the mode: `DEACTIVATED`, `IDLE`, `CALIBRATION`, `REST`, `STAND` or `WALK`               |
 | `walk_gait`       | 160 | Sets the gait: `TROT`, `CRAWL` or `AUTO`                                                     |
 | `angles`          | 170 | Sets up to 12 joint angles                                                                   |

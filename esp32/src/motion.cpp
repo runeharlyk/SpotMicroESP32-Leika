@@ -31,6 +31,7 @@ void MotionService::layBodyToRest() {
 }
 
 void MotionService::setState(MotionState* newState) {
+    releaseHeading();
     if (state) {
         state->end();
     } else if (newState) {
@@ -42,7 +43,7 @@ void MotionService::setState(MotionState* newState) {
         state->begin();
         // At the height and with the sticks a client last sent, which a client that sends them only once the robot
         // reports the mode would otherwise see the body leave for the state's own until they came.
-        if (commandRxUs) state->handleCommand(command);
+        if (commandRxUs) steer();
     }
 }
 
@@ -76,7 +77,7 @@ void MotionService::applyMail(const MotionInbox::Mail& mail) {
         }
         commandRxUs = mail.inputAtUs;
         linkLostNow = false;
-        if (state) state->handleCommand(command);
+        steer();
     }
     // The dead-man stop guards the app's input; a goal is the robot's own, and stops on its own terms.
     if (mail.linkLost) {
@@ -89,6 +90,7 @@ void MotionService::applyMail(const MotionInbox::Mail& mail) {
 // From STAND or WALK, into the walk; the socket's task checked the mode, and one that came since wins.
 void MotionService::startGoal(const Goal& next, uint32_t id) {
     cancelGoal();
+    releaseHeading();
     goalId = id;
     const socket_message_ModesEnum mode = currentMode.load();
     const bool walkable = mode == socket_message_ModesEnum_STAND || mode == socket_message_ModesEnum_WALK;
@@ -122,13 +124,33 @@ void MotionService::driveGoal(const BodyStep& step, float dt) {
         command.ly = sticks.forward;
         command.rx = sticks.turn;
         command.ry = 0;
-        if (state) state->handleCommand(command);
+        steer();
     } else {
         if (goal.state() == GoalState::REACHED) setMode(socket_message_ModesEnum_STAND);
         centreSticks();
         resumeAutoGait();
     }
     recordGoalStatus();
+}
+
+// Gives the state the command in force, the held heading's turn stick in place of the client's centred one.
+void MotionService::steer() {
+    if (!state) return;
+    CommandMsg sticks = command;
+    sticks.rx += headingStick;
+    state->handleCommand(sticks);
+}
+
+void MotionService::releaseHeading() {
+    headingHold.release();
+    headingStick = 0;
+}
+
+// A goal holds its own heading, and the learned walk takes the sticks as the velocity it was trained on.
+void MotionService::holdHeading(const BodyStep& step, float dt) {
+    const bool asked = command.holdHeading && state == &walkState;
+    const float turn = headingHold.update(command.lx, command.ly, command.rx, asked, step.turn, dt);
+    if (std::exchange(headingStick, turn) != turn) steer();
 }
 
 void MotionService::cancelGoal() {
@@ -143,7 +165,7 @@ void MotionService::resumeAutoGait() { walkState.set_auto_gait(currentGait.load(
 
 void MotionService::centreSticks() {
     command.lx = command.ly = command.rx = command.ry = 0;
-    if (state) state->handleCommand(command);
+    steer();
 }
 
 void MotionService::recordGoalStatus() {
@@ -163,7 +185,7 @@ void MotionService::switchVariant(KinematicsVariant variant) {
 
 void MotionService::stopLocomotion() {
     command.lx = command.ly = command.rx = command.ry = command.s = 0;
-    if (state) state->handleCommand(command);
+    steer();
     ESP_LOGW("MotionService", "Control link lost - locomotion stopped");
 }
 
@@ -346,6 +368,8 @@ bool MotionService::advance(const ImuSample& imu, gesture_t gesture, int64_t now
         if (goal.running()) {
             driveGoal(step, dt);
             lastTiming.goalUs = lap();
+        } else {
+            holdHeading(step, dt);
         }
         if (!state->jointAngles(new_angles)) kinematics->calculate_inverse_kinematics(body_state, new_angles);
     }
