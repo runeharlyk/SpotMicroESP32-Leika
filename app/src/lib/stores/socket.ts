@@ -144,6 +144,10 @@ export function createWebSocket({
     let pingIntervalId: ReturnType<typeof setInterval>
     let transport: ITransport | undefined
     let socketUrl: string | URL
+    let otherUrls: () => (string | URL)[] = () => []
+    let dialledUrl: string | URL | undefined
+    let dialOpened = false
+    const reachedUrl = writable<string | null>(null)
     // The port the user granted; a serial link that is lost, as in a reset, reopens it.
     let serialPort: SerialPort | undefined
     // The device the user chose; a Bluetooth link that drops reconnects it, without the chooser.
@@ -181,11 +185,18 @@ export function createWebSocket({
         )
     }
 
-    function init(url: string | URL) {
+    /** Links to the robot at `url`; while no socket opens there, `others`, where it may be found too, take turns. */
+    function init(url: string | URL, others: () => (string | URL)[] = () => []) {
         robotChosen = false
-        if (socketUrl !== undefined && String(url) !== String(socketUrl)) chooseRobot()
-        socketUrl = url
+        if (dialledUrl !== undefined && String(url) !== String(dialledUrl)) chooseRobot()
+        socketUrl = dialledUrl = url
+        otherUrls = others
         connect()
+    }
+
+    function nextUrl() {
+        const urls = [socketUrl, ...otherUrls()].map(String)
+        return urls[(urls.indexOf(String(dialledUrl)) + 1) % urls.length]
     }
 
     /** Drops the active transport without reporting it; its late events are ignored from here on. */
@@ -297,6 +308,7 @@ export function createWebSocket({
 
     function disconnect(reason: SocketEvent, event?: unknown) {
         const closed = detach()
+        if (closed?.kind === 'websocket' && !dialOpened) dialledUrl = nextUrl()
         event_listeners.get(reason)?.forEach(listener => listener(event))
         // Choosing a Bluetooth device or a serial port needs a user gesture, so a link that never had one stays down.
         if (closed && !closed.canAutoReconnect) return
@@ -324,6 +336,10 @@ export function createWebSocket({
         reconnectAttempts = 0
         set(true)
         activeTransport.set(transport?.kind ?? null)
+        if (transport?.kind === 'websocket') {
+            dialOpened = true
+            reachedUrl.set(String(dialledUrl))
+        }
         ping()
         clearTimeout(reconnectTimeoutId)
         clearInterval(pingIntervalId)
@@ -371,7 +387,9 @@ export function createWebSocket({
     }
 
     function connect() {
-        attach(handlers => createWebSocketTransport(socketUrl, handlers)).connect()
+        const url = dialledUrl ?? socketUrl
+        dialOpened = false
+        attach(handlers => createWebSocketTransport(url, handlers)).connect()
     }
 
     /** Adds a listener for a tag; true when it is the tag's first, which the robot is to be subscribed for. */
@@ -505,6 +523,8 @@ export function createWebSocket({
         connectBluetooth,
         connectSerial,
         transport: { subscribe: activeTransport.subscribe },
+        /** The address the WebSocket last opened at. */
+        reachedUrl: { subscribe: reachedUrl.subscribe },
         on: <MT>(
             event_type: MessageFns<MT>,
             listener: (data: MT, frame: ArrayBuffer) => void

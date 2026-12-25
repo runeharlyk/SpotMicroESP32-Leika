@@ -2,10 +2,9 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { get } from 'svelte/store'
 import { WebSocketServer } from 'ws'
 import { Message } from '../../src/lib/platform_shared/message'
-import { socket } from '../../src/lib/stores/socket'
 import { useFeatureFlags } from '../../src/lib/stores/featureFlags'
-import { apiLocation, robotSocketUrl } from '../../src/lib/stores/location-store'
 import { robots } from '../../src/lib/stores/robots'
+import { connectRobot } from '../../src/lib/services/robot-link'
 import { renameConnectedRobot } from '../../src/lib/services/robot-names'
 
 type FakeRobot = { deviceId: string; robotName: string; variant: string }
@@ -71,12 +70,10 @@ describe('robot identification on connect', () => {
         servers.push(await startFakeRobot(8901, pico), await startFakeRobot(8902, yertle))
         const features = useFeatureFlags()
 
-        apiLocation.set('localhost:8901')
-        socket.init(robotSocketUrl())
+        connectRobot('localhost:8901')
         await until(() => get(features).deviceId === pico.deviceId)
 
-        apiLocation.set('localhost:8902')
-        socket.init(robotSocketUrl())
+        connectRobot('localhost:8902')
         await until(() => get(features).deviceId === yertle.deviceId)
 
         expect(get(features).variant).toBe('SPOTMICRO_YERTLE')
@@ -94,8 +91,7 @@ describe('robot identification on connect', () => {
         }
         servers.push(await startFakeRobot(8903, pico))
         const features = useFeatureFlags()
-        apiLocation.set('localhost:8903')
-        socket.init(robotSocketUrl())
+        connectRobot('localhost:8903')
         await until(() => get(features).deviceId === pico.deviceId)
 
         expect(await renameConnectedRobot('  Pico two ')).toBeNull()
@@ -126,10 +122,9 @@ describe('robot identification on connect', () => {
         servers.push(first, second)
         const features = useFeatureFlags()
 
-        socket.init(robotSocketUrl('localhost:8904'))
+        connectRobot('localhost:8904')
         await until(() => first.clients.size === 1)
-        apiLocation.set('localhost:8905')
-        socket.init(robotSocketUrl())
+        connectRobot('localhost:8905')
         await until(() => get(features).deviceId === 'AAAAAA000002')
 
         await until(() => first.clients.size === 0)

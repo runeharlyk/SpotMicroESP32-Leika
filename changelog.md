@@ -41,6 +41,7 @@ All notable changes to this project will be documented in this file.
 - Counts the control loop's late ticks, those still at work when the next was due, and shows them on the System Metrics page over the last two seconds and since the robot started, ported from the Hexapod
 - Adds a heading hold to the controller's walk adjustments, ported from the Hexapod: a walk with its turn stick centred keeps its heading on the fused odometry instead of drifting into an arc
 - Refuses an update built for another board on the robot itself, whichever way it arrives, and no longer offers one in the app; an image from before images named their board is still taken with a warning (Hexapod 87deaf5)
+- A saved robot stays reachable when its `.local` name changes or does not resolve: the app keeps the name and IP it last reported, tries the other when one does not open, and leaves another robot found there alone (Hexapod f0acb01)
 
 ### Changed
 
@@ -107,6 +108,7 @@ All notable changes to this project will be documented in this file.
 - Fixes the Python client's goal turns adding up the walks' heading drift, so a square of goals did not close: each turn now aims at the heading the script's goals meant; a goal whose reply was lost or interrupted by Ctrl-C is now cancelled
 - Fixes the wave tipping the Spot Pico towards its raised front left foot: it now shifts the body 20 mm back and 25 mm right before the foot lifts, instead of 10 mm each, which keeps the centre of mass 26 mm inside the three planted feet in the simulation instead of 9 mm
 - Fixes a robot turned by hand while it stands learning the turn as its gyro's bias, which left the odometry's heading turning on its own afterwards (Hexapod 194428c)
+- The start page no longer shows a saved robot as online when another robot answers at its old address
 
 ## [0.3.0]
 

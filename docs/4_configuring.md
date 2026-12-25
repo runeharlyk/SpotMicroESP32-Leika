@@ -35,6 +35,9 @@ The robot's hostname is `spot-micro-` followed by the last six hex digits of the
 The WiFi, Access Point and mDNS pages under WiFi change the stored values.
 The app that the robot serves from its own flash needs no address.
 The hosted and development apps need one: add the robot by hostname or IP on the start page, or enter it in the address field on `/connection`.
+The app remembers a robot by its device id, with the `.local` name and the IP it last reported.
+When the address you connect to does not open, the app tries the robot's other addresses in turn, so a renamed robot, or one whose name your network does not resolve, is still found; its saved name then follows the new one.
+Another robot that has the old IP by now is recognised by its id and left alone.
 
 ## Choosing the variant
 

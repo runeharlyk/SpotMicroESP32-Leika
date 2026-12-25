@@ -16,7 +16,6 @@
         input,
         outControllerData,
         socket,
-        robotSocketUrl,
         apiLocation,
         canReachRobot,
         walkGait
@@ -24,6 +23,7 @@
     import { ControllerData, ModeData, RSSIData, WalkGaitData } from '$lib/platform_shared/message'
     import { Throttler } from '$lib/utilities'
     import { keepControlAlive, stopped } from '$lib/control-link'
+    import { connectRobot, followSavedRobot } from '$lib/services/robot-link'
     import { mirrorRobot } from '$lib/robot-mirror'
     import { gaitState, modeState } from '$lib/robot/state'
 
@@ -36,7 +36,7 @@
     const inputThrottler = new Throttler()
 
     onMount(async () => {
-        if (canReachRobot(page.url, $apiLocation)) socket.init(robotSocketUrl())
+        if (canReachRobot(page.url, $apiLocation)) connectRobot()
 
         addEventListeners()
         document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -59,6 +59,7 @@
             (a, b) => a.gait === b.gait
         )
         eventListeners.push(
+            followSavedRobot(),
             modeMirror.stop,
             gaitMirror.stop,
             modeState.subscribe(({ value }) => value && modeMirror.report(value)),
