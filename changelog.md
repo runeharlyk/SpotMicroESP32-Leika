@@ -111,6 +111,7 @@ All notable changes to this project will be documented in this file.
 - Fixes the wave tipping the Spot Pico towards its raised front left foot: it now shifts the body 20 mm back and 25 mm right before the foot lifts, instead of 10 mm each, which keeps the centre of mass 26 mm inside the three planted feet in the simulation instead of 9 mm
 - Fixes a robot turned by hand while it stands learning the turn as its gyro's bias, which left the odometry's heading turning on its own afterwards (Hexapod 194428c)
 - The start page no longer shows a saved robot as online when another robot answers at its old address
+- Eases the legs up from the rest pose after any time deactivated: the first tick took the whole time since the last active one as its step, so the legs were sent to full standing height at once
 
 ## [0.3.0]
 

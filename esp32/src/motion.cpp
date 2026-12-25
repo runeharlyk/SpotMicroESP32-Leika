@@ -325,6 +325,8 @@ bool MotionService::update(const ImuSample& imu, gesture_t gesture) {
 
 bool MotionService::advance(const ImuSample& imu, gesture_t gesture, int64_t now) {
     lastImuValid = imu.valid;
+    const float dt = (now - lastUpdate) / 1000000.0f;
+    lastUpdate = now;
     applyMail(inbox.take(now / 1000));
     handleGestures(gesture);
     if (!state) return false;
@@ -334,8 +336,6 @@ bool MotionService::advance(const ImuSample& imu, gesture_t gesture, int64_t now
         setMode(socket_message_ModesEnum_DEACTIVATED);
         return false;
     }
-    float dt = (now - lastUpdate) / 1000000.0f;
-    lastUpdate = now;
     if (heldStill) {
         kinematics->calculate_inverse_kinematics(body_state, new_angles);
         return update_angles(new_angles, angles);

@@ -91,10 +91,10 @@ static void aRobotStandsUpFromRestOnceItsServosAreOn() {
     for (int i = 0; i < 200; i++) tick(motion);
 
     motion.inbox.postMode(socket_message_ModesEnum_DEACTIVATED);
-    tick(motion);
+    for (int i = 0; i < 500; i++) tick(motion);
     motion.inbox.postMode(socket_message_ModesEnum_STAND);
-    motion.holdStill(true);
     for (int i = 0; i < 100; i++) {
+        motion.holdStill(i > 0); // the servo board wakes on the mode the first tick applied
         tick(motion);
         CHECK(motion.mode() == socket_message_ModesEnum_STAND);
         for (int joint = 0; joint < 12; joint++) CHECK(std::fabs(motion.getAngles()[joint] - resting[joint]) < 0.6f);
