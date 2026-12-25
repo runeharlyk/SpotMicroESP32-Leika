@@ -240,6 +240,21 @@
                 <div class="min-w-0">{@render slider('height', 'Body height')}</div>
                 {#if walking}
                     <div class="min-w-0">{@render slider('s1', 'Step height')}</div>
+                    <!-- The simulation walks without the hold. -->
+                    {#if !$drivesSimulation}
+                        <label class="col-span-2 flex items-center gap-2 text-xs font-medium">
+                            <input
+                                type="checkbox"
+                                class="toggle toggle-sm toggle-primary"
+                                checked={$input.holdHeading}
+                                onchange={event => {
+                                    const on = event.currentTarget.checked
+                                    steer(data => (data.holdHeading = on))
+                                }}
+                            />
+                            Hold heading
+                        </label>
+                    {/if}
                 {/if}
             </div>
         </div>

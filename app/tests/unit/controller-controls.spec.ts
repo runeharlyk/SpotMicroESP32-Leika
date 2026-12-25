@@ -129,6 +129,36 @@ describe('controller panel', () => {
         expect(get(outControllerData).height).toBe(0.25)
     })
 
+    const headingToggle = () =>
+        [...document.body.querySelectorAll('label')]
+            .find(label => label.textContent?.trim() === 'Hold heading')
+            ?.querySelector<HTMLInputElement>('input')
+
+    it('asks a walking robot to hold its heading once the toggle is on, and keeps asking as the sticks move', () => {
+        open(ModesEnum.WALK)
+        button('Adjustments')!.click()
+        flushSync()
+        expect(shown(headingToggle())).toBe(true)
+        expect(get(outControllerData).holdHeading).toBe(false)
+
+        headingToggle()!.click()
+        flushSync()
+        expect(get(outControllerData).holdHeading).toBe(true)
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w' }))
+        expect(get(outControllerData)).toMatchObject({ holdHeading: true, left: { y: 1 } })
+    })
+
+    it('offers no heading hold standing, nor for the simulation, which walks without one', () => {
+        open(ModesEnum.STAND)
+        expect(headingToggle()).toBeUndefined()
+        mode.set(ModeData.create({ mode: ModesEnum.WALK }))
+        simulation.mode.set(ModesEnum.WALK)
+        driveSimulation(true)
+        flushSync()
+        expect(headingToggle()).toBeUndefined()
+    })
+
     it('shows a mode the robot reports but nobody picks, such as a clip playing', () => {
         open(ModesEnum.ANIMATE)
         const modeSelect = byLabel<HTMLSelectElement>('Mode')!

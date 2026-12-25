@@ -39,6 +39,7 @@ All notable changes to this project will be documented in this file.
 - Adds a sign-convention fixture, `platform_shared/sign_convention.json`, asserted by the firmware, simulation and app tests, and `docs/conventions.md`, which states the body frame, the leg numbering and the signs of the sticks, the body pose, the odometry and the goals
 - Adds where each control tick's time went to the telemetry: the motion update and its state step, odometry, goal and kinematics within the compute, and within the servo write the wait for the I2C bus apart from the transfer; the recording report prints them per mode, and the System Metrics page beside the other timings
 - Counts the control loop's late ticks, those still at work when the next was due, and shows them on the System Metrics page over the last two seconds and since the robot started, ported from the Hexapod
+- Adds a heading hold to the controller's walk adjustments, ported from the Hexapod: a walk with its turn stick centred keeps its heading on the fused odometry instead of drifting into an arc
 
 ### Changed
 
