@@ -89,7 +89,7 @@ def _library() -> ctypes.PyDLL:
         "motion_free": (None, [robot]),
         "motion_set_mode": (None, [robot, whole]),
         "motion_set_gait": (None, [robot, whole]),
-        "motion_input": (None, [robot, *[real] * 7, whole]),
+        "motion_input": (None, [robot, *[real] * 7, whole, whole]),
         "motion_servo_speed": (None, [robot, real]),
         "motion_play": (ctypes.c_char_p, [robot, ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_int32),
                                           ctypes.POINTER(real), whole]),
@@ -127,10 +127,10 @@ class FirmwareMotion:
         self._library.motion_set_gait(self._robot, gait.value)
 
     def input(self, *, lx: float, ly: float, rx: float, height: float, speed: float, step_height: float,
-              ry: float = 0.0, hold_heading: bool = False) -> None:
+              ry: float = 0.0, hold_heading: bool = False, climb: bool = False) -> None:
         """The app's controller message: a stick off centre must be sent again within half a second, or the robot takes
         the link for lost and stops."""
-        self._library.motion_input(self._robot, lx, ly, rx, ry, height, speed, step_height, hold_heading)
+        self._library.motion_input(self._robot, lx, ly, rx, ry, height, speed, step_height, hold_heading, climb)
 
     def use_servo_speed(self, limit: float) -> None:
         """How fast the servos turn a joint (deg/s), which caps the walk."""

@@ -19,7 +19,8 @@ export interface MotionModule {
         height: number,
         speed: number,
         s1: number,
-        holdHeading: number
+        holdHeading: number,
+        climb: number
     ): void
     _motion_servo_speed(robot: number, limit: number): void
     /** The address of why the clip was refused, or 0. */

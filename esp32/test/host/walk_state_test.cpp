@@ -140,8 +140,10 @@ struct AutoWalker {
     }
 
     // Holds the forward stick `ly`, the turn stick `rx` and the sideways stick `lx` for `ticks` ticks.
-    void hold(float ly, int ticks, float rx = 0, float lx = 0) {
-        static_cast<MotionState &>(walk).handleCommand({lx, ly, rx, 0, 0.5f, 0.5f, 0.5f});
+    void hold(float ly, int ticks, float rx = 0, float lx = 0) { follow({lx, ly, rx, 0, 0.5f, 0.5f, 0.5f}, ticks); }
+
+    void follow(const CommandMsg &command, int ticks) {
+        static_cast<MotionState &>(walk).handleCommand(command);
         Kinematics kinematics(config);
         for (int t = 0; t < ticks; t++) {
             const WALK_GAIT before = walk.gait();
@@ -514,6 +516,129 @@ static void theStopAWalkPredictsIsTheOneItTakes() {
     CHECK(longest < WalkState::STOP_PREDICTION_DT_S * WalkState::STOP_PREDICTION_STEPS);
 }
 
+// A WalkState asked to climb, and what its feet, knees and body do.
+struct Climber : AutoWalker {
+    static constexpr float NO_SLIDER = 0.1f; // the climb walks its own posture and pace, whatever the sliders say
+
+    explicit Climber(KinematicsVariant variant, WALK_GAIT start = WALK_GAIT::TROT) : AutoWalker(start, variant) {}
+
+    void climb(float ly, int ticks, float rx = 0, float lx = 0, bool on = true) {
+        CommandMsg command {lx, ly, rx, 0, NO_SLIDER, NO_SLIDER, NO_SLIDER};
+        command.climb = on;
+        follow(command, ticks);
+    }
+};
+
+// A climbing foot rises beside the step, passes over it and comes down on it: below most of its lift it stays where it
+// lifted or lands. The walk's own swing goes forward as it rises, into the riser.
+static void aClimbingFootGoesUpThenOverThenDown() {
+    for (const KinematicsVariant variant : VARIANTS) {
+        Climber climber(variant);
+        climber.climb(1, 600);
+        const KinConfig &config = climber.config;
+        // The climb asks the whole step height; at its body height the knees fold far enough for most of it.
+        const float leastLift = 0.7f * config.max_step_height;
+        float highest[4] = {}, lowest = INFINITY, furthestOffEnd = 0;
+        for (int tick = 0; tick < 800; tick++) {
+            climber.climb(1, 1);
+            const auto down = climber.walk.stance();
+            for (int leg = 0; leg < 4; leg++) {
+                const float lift = climber.body.feet[leg][1] - config.default_feet_positions[leg][1];
+                const float along = climber.body.feet[leg][0] - config.default_feet_positions[leg][0];
+                highest[leg] = std::max(highest[leg], lift);
+                const float half = 0.5f * climber.walk.strokeShare() * climber.walk.steps().step_x;
+                if (!down[leg] && lift > 0 && lift < 0.9f * climber.walk.swing_height)
+                    furthestOffEnd = std::max(furthestOffEnd, half - std::fabs(along));
+            }
+        }
+        for (const float lift : highest) lowest = std::min(lowest, lift);
+        if (!(lowest > leastLift) || !(furthestOffEnd < 0.05f * config.max_step_length))
+            std::printf("%s climbs with a lift of %.1f mm of %.1f, off its ends by %.1f mm while low\n",
+                        variantName(variant), lowest * 1000, config.max_step_height * 1000, furthestOffEnd * 1000);
+        CHECK(lowest > leastLift);
+        CHECK(furthestOffEnd < 0.05f * config.max_step_length);
+    }
+}
+
+// Whichever way it climbs, no knee leaves the walk's bounds and no foot jumps.
+static void aClimbStaysWithinReachInEveryDirection() {
+    const float directions[][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.7f, 0, 0.7f}, {0.8f, -0.5f, 0}};
+    for (const KinematicsVariant variant : VARIANTS)
+        for (const auto &[ly, rx, lx] : directions) {
+            Climber climber(variant);
+            climber.climb(ly, 200, rx, lx);
+            climber.deepestKnee = 0;
+            climber.straightestKnee = 180;
+            climber.climb(ly, 1000, rx, lx);
+            const bool bent = climber.straightestKnee > WalkState::MIN_KNEE_BEND_DEG - 0.5f &&
+                              climber.deepestKnee < WalkState::MAX_KNEE_BEND_DEG + 0.5f;
+            if (!bent)
+                std::printf("%s climbs ly=%.1f rx=%.1f lx=%.1f with knees %.1f to %.1f deg\n", variantName(variant), ly,
+                            rx, lx, climber.straightestKnee, climber.deepestKnee);
+            CHECK(bent);
+            CHECK(climber.walk.steps().step_x != 0 || climber.walk.steps().step_z != 0 ||
+                  climber.walk.steps().step_angle != 0);
+        }
+}
+
+// The body leans ahead as it climbs, so the feet already up carry it. It climbs forward only: backing off, leaning
+// would tip it.
+static void aClimbLeansAheadGoingForward() {
+    const auto lean = [](float ly, float rx) {
+        Climber climber(socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI);
+        climber.climb(ly, 800, rx);
+        float sum = 0;
+        for (int tick = 0; tick < 800; tick++) {
+            climber.climb(ly, 1, rx);
+            sum += climber.body.xm;
+        }
+        return sum / 800;
+    };
+    CHECK(lean(1, 0) > 0.015f);
+    CHECK(std::fabs(lean(-1, 0)) < 0.003f);
+    CHECK(std::fabs(lean(0, 1)) < 0.003f);
+}
+
+// Asked to climb mid-walk, the walk stops on all four feet, climbs, and once let go walks on in its gait, or in the one
+// chosen meanwhile.
+static void aClimbIsTakenAndLeftAtAStandstill() {
+    Climber steady(socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI);
+    steady.climb(1, 600);
+    steady.worstFootStep = 0;
+    steady.climb(1, 800);
+    for (const bool chosenMeanwhile : {false, true}) {
+        Climber climber(socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI);
+        climber.climb(1, 300, 0, 0, false);
+        CHECK(climber.walk.gait() == WALK_GAIT::TROT);
+        climber.worstFootStep = 0;
+        climber.climb(1, 400);
+        CHECK(climber.walk.climbs());
+        CHECK(climber.walk.gait() == WALK_GAIT::CRAWL);
+        CHECK(climber.walk.steps().step_x > 0.9f * climber.config.max_step_length);
+        if (chosenMeanwhile) climber.walk.select_gait(WALK_GAIT::CRAWL);
+        CHECK(climber.walk.climbs());
+        climber.climb(1, 400, 0, 0, false);
+        CHECK(!climber.walk.climbs());
+        CHECK(climber.walk.gait() == (chosenMeanwhile ? WALK_GAIT::CRAWL : WALK_GAIT::TROT));
+        CHECK(!climber.swappedWithAFootUp);
+        CHECK(climber.worstFootStep <= 1.1f * steady.worstFootStep); // the ticks fall elsewhere in its swings
+    }
+}
+
+// AUTO neither picks the climb's gait nor its stroke.
+static void autoClimbsAsAnyGaitDoes() {
+    Climber climber(socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI);
+    climber.walk.set_auto_gait(true);
+    climber.climb(0.5f, 500);
+    CHECK(climber.walk.climbs());
+    CHECK(climber.walk.gait() == WALK_GAIT::CRAWL);
+    CHECK(climber.swaps == 0); // it took the climb with the command, before its first tick
+    CHECK(std::fabs(climber.walk.steps().step_x - 0.5f * climber.config.max_step_length) < 0.001f);
+    climber.climb(0.5f, 500, 0, 0, false);
+    CHECK(!climber.walk.climbs());
+    CHECK(climber.walk.gait() == WALK_GAIT::TROT);
+}
+
 int main() {
     theStopAWalkPredictsIsTheOneItTakes();
     aStanceFootStaysDownAndLiftsOffLevelInEveryDirection();
@@ -524,6 +649,11 @@ int main() {
     autoSwapsTheGaitWithoutStopping();
     autoKeepsTheTrotOnAStickLetGo();
     autoStandsWithItsFeetHomeAfterASwap();
+    aClimbingFootGoesUpThenOverThenDown();
+    aClimbStaysWithinReachInEveryDirection();
+    aClimbLeansAheadGoingForward();
+    aClimbIsTakenAndLeftAtAStandstill();
+    autoClimbsAsAnyGaitDoes();
     autoStartsInTheGaitTheSettledStickAsks();
     autoDoesNotChatterAtTheBoundary();
     autoSwapsWithoutAJump();

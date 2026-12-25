@@ -173,7 +173,8 @@ export class FirmwareMotion {
                 input.height,
                 input.speed,
                 input.s1,
-                Number(input.holdHeading)
+                Number(input.holdHeading),
+                Number(input.climb)
             )
         const at = wasm._motion_tick(robot, dt, imu.roll, imu.pitch, ...imu.gyro) / 4
         this.floats = wasm.HEAPF32.slice(at, at + FIELDS)

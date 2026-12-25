@@ -35,7 +35,7 @@ class HeadingHold {
         }
         off += turned;
         if (std::fabs(off) <= DEADBAND_RAD) return 0;
-        // No longer than the walk stick: AUTO picks its gait by the longer of the two, and stops the walk to swap it.
+        // No longer than the walk stick: AUTO picks its gait by the longer of the two.
         const float most = std::min(GoalController::HEADING_STICK_MAX, std::hypot(lx, ly));
         return std::clamp(-GoalController::HEADING_GAIN * off, -most, most);
     }

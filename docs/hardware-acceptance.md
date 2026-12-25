@@ -118,6 +118,9 @@ Write every outcome, failures included, into a new section above, headed with th
 - **The heading hold:** on a robot whose gyro is calibrated, walk straight along a line for 2 m with "Hold heading" off and again with it on, in both gaits; then turn, let the turn stick go and walk on.
   Expected: with the hold it stays along the line, does not weave, and after the turn walks on where it points.
   Record: the angle off the line at the end of each.
+- **The climb:** on the flat first, walk with "Climb" on, forward, back, sideways and turning, and switch it on and off mid-walk; then walk straight at a board across the way, 20 mm high, then 30 and 40, from three distances each, with a hand by the robot.
+  Expected: it stops on all four feet for each change, and gets every foot onto the board without falling back off it; in MuJoCo it does up to 40 mm, and tilts by up to 24 degrees.
+  Record: the highest board it gets onto each time, and which foot fails on the next.
 - **A new step height mid-walk:** walk forward and move the step height slider from 0.25 to 1.
   Expected: the raised feet rise over about a third of a second instead of jumping.
 - **The sticks over Bluetooth:** drive from the app over Bluetooth on the stand, then on the floor.

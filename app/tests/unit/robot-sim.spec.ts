@@ -362,6 +362,25 @@ describe('robot simulation', () => {
         }
     )
 
+    it.each(ROBOTS)('$label walks on its feet while it climbs', async ({ id, controllers }) => {
+        const walked = async (climb: boolean) => {
+            sim = new RobotSim(mujoco, SCENES[id](), await controllers[0].create())
+            run(1, controls(ModesEnum.STAND))
+            const walk = controls(ModesEnum.WALK, 0.5)
+            const from = sim.basePosition()
+            run(8, { ...walk, input: { ...walk.input, climb } })
+            expect(sim.hasFallen()).toBe(false)
+            const to = sim.basePosition()
+            sim.dispose()
+            sim = undefined
+            return Math.hypot(to[0] - from[0], to[1] - from[1])
+        }
+        const climbed = await walked(true)
+        expect(climbed).toBeGreaterThan(0.1)
+        // The climb is a crawl, which the trot the gait asks for leaves behind.
+        expect(climbed).toBeLessThan((await walked(false)) / 2)
+    })
+
     it('stops moving the legs of a robot on its side, as the firmware lets go of them, until it starts over', async () => {
         const inner = await robotById('pico')!.controllers[0].create()
         let targets: Record<string, number> = {}

@@ -49,6 +49,20 @@ constexpr std::array<float, SAMPLES + 1> bezierSamples(const float (&points)[12]
     return samples;
 }
 
+constexpr float smoothstep01(const float t) {
+    const float x = std::clamp(t, 0.f, 1.f);
+    return x * x * (3.f - 2.f * x);
+}
+
+// A swing's furthest reach along the stroke, in half strokes, and the swing at SAMPLES + 1 phases: how far along the
+// stroke, in half strokes, and how high, in step heights. The walk's control points overshoot the stroke's ends, so it
+// reaches 1.37.
+struct Swing {
+    static constexpr int SAMPLES = 64;
+    float reach = 1;
+    std::array<float, SAMPLES + 1> along {}, lift {};
+};
+
 enum class WALK_GAIT { TROT, CRAWL };
 
 // The two schedules: each gait's clock rate factor and the share of the cycle a foot stands. A stance sweeps the foot
@@ -68,9 +82,41 @@ constexpr WALK_GAIT selectAutoGait(float demand, WALK_GAIT current) {
     return demand <= crawl_max ? WALK_GAIT::CRAWL : WALK_GAIT::TROT;
 }
 
+/**
+ * The climb: a crawl and a posture made to get onto a step, found by a search over MuJoCo's Pico
+ * (docs/motion_system.md). It walks at the pace and posture these sliders would set, on more of the cycle in stance,
+ * and lifts each rear foot just before the front one of its own side. A foot rises, passes over and comes down, a
+ * share of its swing each. The body leans ahead by a share of the front feet's distance ahead of its centre, and
+ * shifts along by a share of the crawl's. It climbs forward: backwards it got onto no step.
+ */
+namespace climb {
+inline constexpr float HEIGHT = 0.76f, STEP_HEIGHT = 1, SPEED = 1, DUTY = 0.875f;
+inline constexpr std::array<int, 4> ORDER = {0, 2, 1, 3};
+inline constexpr float RISE = 0.25f, OVER_FROM = 1 / 3.f;
+inline constexpr float LEAN = 0.35f, SHIFT_ALONG = 0.5f;
+
+// How far along the stroke the foot is, in half strokes, and how high, in step heights.
+constexpr std::array<float, 2> swingAt(const float phase) {
+    const float over = (phase - OVER_FROM) / (1 - 2 * OVER_FROM);
+    return {2 * smoothstep01(over) - 1, smoothstep01(std::min(phase, 1 - phase) / RISE)};
+}
+
+constexpr Swing swing() {
+    Swing swing;
+    for (int sample = 0; sample <= Swing::SAMPLES; sample++) {
+        const auto [along, lift] = swingAt(float(sample) / Swing::SAMPLES);
+        swing.along[sample] = along;
+        swing.lift[sample] = lift;
+    }
+    return swing;
+}
+} // namespace climb
+
 class WalkState : public MotionState {
   private:
     WALK_GAIT mode = WALK_GAIT::TROT;
+    bool climb_asked = false, climbing = false;
+    WALK_GAIT gait_after_climb = WALK_GAIT::TROT;
     std::optional<WALK_GAIT> requested_gait; // chosen mid-stride, taken at the next standstill (select_gait)
     bool auto_gait = false;
     float auto_settled_s = 0; // how long the stick has asked AUTO for a start, or a trot in force for the crawl
@@ -125,13 +171,9 @@ class WalkState : public MotionState {
     alignas(32) static constexpr float BEZIER_HEIGHTS[12] = {0.0f, 0.0f, 0.9f, 0.9f, 0.9f, 0.9f,
                                                              0.9f, 1.1f, 1.1f, 1.1f, 0.0f, 0.0f};
 
-    // The swing's furthest reach along the stroke, in half strokes: its control points overshoot the stroke's ends, so
-    // it reaches 1.37. And the swing at SWING_SAMPLES + 1 phases: how far along the stroke, in half strokes, and how
-    // high, in step heights.
-    static constexpr float SWING_OVERSHOOT = bezierPeak(BEZIER_STEPS);
-    static constexpr int SWING_SAMPLES = 64;
-    static constexpr auto SWING_ALONG = bezierSamples<SWING_SAMPLES>(BEZIER_STEPS);
-    static constexpr auto SWING_LIFT = bezierSamples<SWING_SAMPLES>(BEZIER_HEIGHTS);
+    static constexpr Swing WALK_SWING = {bezierPeak(BEZIER_STEPS), bezierSamples<Swing::SAMPLES>(BEZIER_STEPS),
+                                         bezierSamples<Swing::SAMPLES>(BEZIER_HEIGHTS)};
+    static constexpr Swing CLIMB_SWING = climb::swing();
 
     // The feet planted when AUTO changed the schedule mid-walk, until each has swung: how far each stands from its
     // place in the new schedule, and the share of that a centred stick has left as it lets them slide home.
@@ -223,12 +265,18 @@ class WalkState : public MotionState {
      * reach bound leaves no room for a shift.
      */
     void select_gait(WALK_GAIT gait) {
+        if (climbing) {
+            gait_after_climb = gait;
+            return;
+        }
         requested_gait = gait;
         if (gait == mode || standsStill()) takeRequestedGait();
     }
     static constexpr float AUTO_SETTLE_S = 0.25f, TROT_CENTRED_M = 0.001f, CARRIED_HOME_M = 0.0005f;
-    /** The schedule the legs walk, also the one AUTO picked. */
+    /** The schedule the legs walk, also the one AUTO picked; the climb is a crawl. */
     WALK_GAIT gait() const { return mode; }
+    /** Whether the walk climbs, which a client asks for with its sticks (CommandMsg::climb). */
+    bool climbs() const { return climbing; }
 
     /**
      * The gait's phase, 0 to 1, its steps after the command smoothing, and the share of the stroke and the step height
@@ -307,6 +355,10 @@ class WalkState : public MotionState {
      * moves the body max_step_length per stance, and turns it by about a radian.
      */
     float stanceRate(float s) const { return std::max(s, 0.5f) * speed_factor / stand_offset; }
+    /** The same for the walk this command asks: a climb goes at its own pace, also before the walk has taken it. */
+    float stanceRate(const CommandMsg &cmd) const {
+        return cmd.climb ? climb::SPEED * CRAWL_FACTOR / climb::DUTY : stanceRate(cmd.s);
+    }
 
     // The fastest the walk turns a joint: a quarter below the servos' limit, which follows their supply
     // (servo_output.h). The MG92B's ratings are unloaded; it slows under load, and the steps must not hit the servos'
@@ -397,6 +449,18 @@ class WalkState : public MotionState {
 
     void takeGait(WALK_GAIT gait) { gait == WALK_GAIT::CRAWL ? set_mode_crawl() : set_mode_trot(); }
 
+    // Into the climb or out of it, at a standstill as any gait chosen: its schedule is neither gait's.
+    void takeClimb() {
+        climbing = climb_asked;
+        if (climbing) {
+            gait_after_climb = requested_gait.value_or(mode);
+            requested_gait.reset();
+            set_mode_crawl(climb::DUTY, climb::ORDER);
+        } else {
+            takeGait(gait_after_climb);
+        }
+    }
+
     // How far into its all-feet-down quarter the trot takes over from the crawl: long enough to centre most of the
     // crawl's shift, while a longer wait leaves the body further ahead of the feet. In MuJoCo the Pico tips least so.
     static constexpr float TROT_SWAP_LEAD = 0.1f;
@@ -480,17 +544,18 @@ class WalkState : public MotionState {
      * The share of the commanded stroke and crawl shift, and the step height, that keep every foot of the stance and
      * the swing within reach at this body height: between the spheres about each mount that configure() derives, and
      * below the hip. The crawl's shift moves the mount by up to crawl_shift, any way.
-     * The stroke and the shift shrink together until every foot's path, up to SWING_OVERSHOOT half strokes either side
-     * of its default spot, keeps inside the outer sphere at the stance's dip. On a body so low that a foot right under
+     * The stroke and the shift shrink together until every foot's path, up to its swing's reach either side of its
+     * default spot, keeps inside the outer sphere at the stance's dip. On a body so low that a foot right under
      * its mount would be inside the inner sphere, they also shrink until the foot keeps from passing in under the
      * mount; no variant's lowest body is that low, and a body sinking past that height would cut a sideways stroke at
      * once.
-     * Then the step height drops until the swing, at each of its SWING_SAMPLES phases, keeps outside the inner sphere.
+     * Then the step height drops until the swing, at each of its samples, keeps outside the inner sphere.
      * That also keeps a foot that passes in under its mount more than a coxa below it, where the hip turns past 90
      * degrees. Against the inner sphere only the foot's sideways offset from the mount counts.
      * A command that fits is walked as given.
      */
     void boundToReach(const body_state_t &body_state) {
+        const Swing &swing = climbing ? CLIMB_SWING : WALK_SWING;
         const float body_height = body_state.ym, coxa = kin->coxa;
         const float shift = mode == WALK_GAIT::CRAWL ? crawl_shift : 0;
         const float centring = mode == WALK_GAIT::CRAWL ? 0 : std::hypot(body_state.xm, body_state.zm);
@@ -507,7 +572,7 @@ class WalkState : public MotionState {
             const float side = kin->default_feet_positions[leg][2] > 0 ? 1 : -1;
             half[leg] = stroke / 2;
             outward[leg] = stroke > 0 ? side * stroke_z / stroke : 0;
-            const float reach = SWING_OVERSHOOT * half[leg], sideways = std::fabs(outward[leg]);
+            const float reach = swing.reach * half[leg], sideways = std::fabs(outward[leg]);
             // The largest share k with sqrt(coxa^2 + 2 coxa sideways k reach + (k reach)^2) + k shift <= room.
             const float a = reach * reach - shift * shift, b = coxa * sideways * reach + room * shift;
             const float c = coxa * coxa - room * room;
@@ -519,14 +584,24 @@ class WalkState : public MotionState {
         }
         swing_height = gait_state.step_height;
         for (int leg = 0; leg < 4; leg++)
-            for (int sample = 1; sample < SWING_SAMPLES; sample++) {
-                const float offset = coxa + reach_scale * (half[leg] * SWING_ALONG[sample] * outward[leg] - shift);
+            for (int sample = 1; sample < Swing::SAMPLES; sample++) {
+                const float offset = coxa + reach_scale * (half[leg] * swing.along[sample] * outward[leg] - shift);
                 const float clear = std::sqrt(std::max(0.f, reach_in_sq - (offset > 0 ? offset * offset : 0)));
-                swing_height = std::min(swing_height, std::max(0.f, body_height - clear) / SWING_LIFT[sample]);
+                swing_height = swing.lift[sample] > 0
+                                   ? std::min(swing_height, std::max(0.f, body_height - clear) / swing.lift[sample])
+                                   : swing_height;
             }
     }
 
-    void handleCommand(const CommandMsg &cmd) override {
+    void handleCommand(const CommandMsg &sent) override {
+        climb_asked = sent.climb;
+        if (climb_asked != climbing && standsStill()) takeClimb();
+        CommandMsg cmd = sent;
+        if (climb_asked) {
+            cmd.h = climb::HEIGHT;
+            cmd.s = climb::SPEED;
+            cmd.s1 = climb::STEP_HEIGHT;
+        }
         target_body_state.ym = kin->min_body_height + cmd.h * kin->body_height_range;
         target_body_state.psi = cmd.ry * kin->max_pitch;
         target_gait_state.step_height = cmd.s1 * kin->max_step_height;
@@ -551,11 +626,15 @@ class WalkState : public MotionState {
     // Whether the walk is held to a standstill this tick: for a gait chosen mid-stride (select_gait), by AUTO, or for a
     // trot's body to centre.
     bool holdsForGait(const body_state_t &body_state, float dt) {
+        if (climb_asked != climbing) {
+            if (!standsStill()) return true;
+            takeClimb();
+        }
         if (requested_gait) {
             if (!standsStill()) return true;
             takeRequestedGait();
         }
-        return auto_gait ? autoHolds(body_state, dt) : offCentreForTrot(body_state);
+        return auto_gait && !climbing ? autoHolds(body_state, dt) : offCentreForTrot(body_state);
     }
 
     bool offCentreForTrot(const body_state_t &body_state) const {
@@ -570,7 +649,7 @@ class WalkState : public MotionState {
     // The stroke AUTO walks per stroke the stick asks: the crawl's (AUTO_CRAWL_STROKE) up to its full one, while a
     // stick that asks for the trot waits for the swap.
     float autoStroke() const {
-        if (!auto_gait || mode != WALK_GAIT::CRAWL) return 1;
+        if (!auto_gait || climbing || mode != WALK_GAIT::CRAWL) return 1;
         return AUTO_CRAWL_STROKE *
                std::min(1.f, AUTO_CRAWL_MAX / std::max(demandOf(target_gait_state), AUTO_CRAWL_MAX));
     }
@@ -680,7 +759,7 @@ class WalkState : public MotionState {
                 shift_state.start_z = body_state.zm;
 
                 auto target = stanceCentroid(leg_states);
-                shift_state.target_x = target[0];
+                shift_state.target_x = climbing ? climb::SHIFT_ALONG * target[0] + climbLean() : target[0];
                 shift_state.target_z = target[2];
 
                 shift_state.start_time = leg_states.time_to_lift;
@@ -695,9 +774,11 @@ class WalkState : public MotionState {
         }
     }
 
-    static float smoothstep01(float t) {
-        const float x = std::clamp(t, 0.f, 1.f);
-        return x * x * (3.f - 2.f * x);
+    // How far ahead the climbing body leans, all of it from half a stick on: the feet on the step would otherwise tip
+    // it back off it.
+    float climbLean() const {
+        const float ahead = std::clamp(gait_state.step_x / (0.5f * kin->max_step_length), 0.f, 1.f);
+        return climb::LEAN * kin->default_feet_positions[0][0] * ahead;
     }
 
     void updateFeetPositions(body_state_t &body_state) {
@@ -776,7 +857,7 @@ class WalkState : public MotionState {
     }
 
     void swingController(body_state_t &body_state, const int index, const float phase) {
-        controller(index, body_state, phase, bezierCurve, &swing_height);
+        controller(index, body_state, phase, climbing ? climbCurve : bezierCurve, &swing_height);
     }
 
     void controller(const int index, body_state_t &body_state, const float phase,
@@ -800,6 +881,14 @@ class WalkState : public MotionState {
         point[2] += step * std::sin(angle);
         // Deepest mid-stance and level at both ends, along the stroke whatever its direction.
         if (length != 0.0f) point[1] = -*depth * std::cos((float)M_PI * step / (2.f * length));
+    }
+
+    static void climbCurve(const float length, const float angle, const float *height, const float phase,
+                           float *point) {
+        const auto [along, lift] = climb::swingAt(phase);
+        point[0] += along * length * std::cos(angle);
+        point[1] += lift * *height;
+        point[2] += along * length * std::sin(angle);
     }
 
     static void bezierCurve(const float length, const float angle, const float *height, const float phase,

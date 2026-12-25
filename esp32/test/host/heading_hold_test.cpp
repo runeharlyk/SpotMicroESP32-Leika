@@ -152,8 +152,8 @@ static void aWalkOnADriftingFloorKeepsItsHeadingOnlyWithTheHold() {
     CHECK(std::fabs(held) < 3 * DEG);
 }
 
-// AUTO picks the crawl or the trot by the larger of the stroke and the turn, and stops the walk to swap them: a
-// correction longer than the walk stick would do that to a slow walk.
+// AUTO picks the crawl or the trot by the larger of the stroke and the turn: a correction longer than the walk stick
+// would set a slow walk trotting.
 static void aSlowWalkUnderAutoKeepsItsGait() {
     Rig rig(0);
     rig.motion.inbox.postGait(socket_message_WalkGaits_AUTO);

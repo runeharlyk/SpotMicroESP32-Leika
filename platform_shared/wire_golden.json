@@ -390,7 +390,8 @@
       "height": 20,
       "speed": 21,
       "s1": 22,
-      "hold_heading": 23
+      "hold_heading": 23,
+      "climb": 24
     },
     "socket_message.CoreDumpDownload": {},
     "socket_message.CoreDumpErase": {},

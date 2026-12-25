@@ -69,7 +69,7 @@ EXPORTED void motion_set_gait(Robot *robot, int gait) {
 
 /** A ControllerData message; a stick off centre must be sent again within MotionInbox::LINK_TIMEOUT_MS. */
 EXPORTED void motion_input(Robot *robot, float lx, float ly, float rx, float ry, float height, float speed, float s1,
-                           int holdHeading) {
+                           int holdHeading, int climb) {
     socket_message_ControllerData data = socket_message_ControllerData_init_zero;
     data.has_left = data.has_right = true;
     data.left = {lx, ly};
@@ -78,6 +78,7 @@ EXPORTED void motion_input(Robot *robot, float lx, float ly, float rx, float ry,
     data.speed = speed;
     data.s1 = s1;
     data.hold_heading = holdHeading;
+    data.climb = climb;
     robot->motion.inbox.postInput(data, robot->nowUs / 1000, robot->nowUs);
 }
 

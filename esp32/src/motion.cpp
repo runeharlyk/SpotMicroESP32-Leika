@@ -104,7 +104,7 @@ void MotionService::startGoal(const Goal& next, uint32_t id) {
     // A goal slows its stick near the target, which AUTO would answer with a stop and the crawl: it keeps the gait it
     // starts in, whose pace its timeout is reckoned at.
     walkState.set_auto_gait(false);
-    const float rate = walkState.stanceRate(command.s);
+    const float rate = walkState.stanceRate(command);
     goal.start(next, walkable ? config->max_step_length * rate : 1, rate);
     if (walkable)
         driveGoal({}, 0);

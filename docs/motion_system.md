@@ -209,6 +209,24 @@ A goal move keeps the gait AUTO had when it started, since its stick slows into 
 The robot reports AUTO as its gait, and each telemetry tick's `walked` field says which schedule the legs walk.
 This follows the Hexapod's AUTO gait (82e0837), which also changes gait while it walks.
 
+## Climb
+
+While the input's `climb` is set ("Climb" in the controller's Adjustments), the walk gets onto a step: a crawl with a schedule, a swing and a posture of its own (`namespace climb` in `walk_state.h`), whatever the gait and the sliders say.
+A search over MuJoCo's Pico and box steps found them:
+
+- A foot rises over the first quarter of its swing, goes forward over the middle third and comes down over the last quarter, where the crawl's goes forward as it rises, into the riser.
+- The body leans ahead, by up to 35 % of the front feet's distance ahead of its centre, as the feet already on the step would otherwise tip it back off it.
+- Each foot stands for 87.5 % of the cycle, and each rear foot lifts just before the front one of its own side.
+- The body sways half as far along as the crawl's, and as far sideways.
+- The step height is asked at its highest, of which the knees' bend allows most, the body stands at 0.76 of the height slider and the clock runs at the speed slider's top.
+
+The walk stops on all four feet to take the climb and to leave it, and then walks on in the gait it had, or the one chosen meanwhile.
+A goal keeps the climb it started with, and AUTO rests while it lasts.
+
+In MuJoCo the Pico gets onto a 40 mm step from every distance tried (`simulation/tests/test_climb.py`), where the default crawl stays in front of it.
+It climbs forward only: backwards it got onto no step, and there, sideways and turning the climb serves to line up with one.
+It has not climbed on the robot yet.
+
 ## Trot gait (12 point bezier curve)
 
 The trot lifts diagonal pairs of legs together: legs 0 and 3 swing during the last quarter of the cycle, and legs 1 and 2 during its second quarter.
