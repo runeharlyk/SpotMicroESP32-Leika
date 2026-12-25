@@ -117,6 +117,7 @@ All notable changes to this project will be documented in this file.
 - Fixes the simulated Yertle standing on a 2 cm ball centred on each foot point, 2 cm taller than the firmware set it and slipping as its shins turned: each generated robot's foot ball now rests on the firmware's foot point, and the shins' rough collision shapes no longer touch the floor
 - Fixes the simulated Spot Micro and Yertle putting their feet up to 28 and 11 mm from where the firmware aimed them: their generated legs, taken from URDFs of other proportions (Spot Micro's hips 186 mm apart against the firmware's 207.5, Yertle's coxa 27 mm against 35), are now built to the firmware's dimensions
 - Fixes the simulated Spot Micro's and Yertle's servos trailing the walk by about 50 ms, 6 to 7 degrees RMS, which set the swing feet down late and short: their damping is now the back-EMF of a servo at the MG92B's speed, which the firmware assumes for every variant, and they trail by about 12 ms as the Pico's do
+- Fixes the Yertle model's shoulders missing in the hosted app: their mesh names hold a space, which the lookup in the browser's file cache did not decode
 
 ## [0.3.0]
 
