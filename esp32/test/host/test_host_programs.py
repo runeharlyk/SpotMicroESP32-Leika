@@ -78,6 +78,7 @@ PROGRAMS = {
     "ota_session_test.cpp": [],
     "ota_download_test.cpp": [],
     "gesture_control_test.cpp": [],
+    "control_pacer_test.cpp": [],
     "cpu_usage_test.cpp": [],
     "task_stacks_test.cpp": [],
     "core_dump_test.cpp": [*NANOPB, API_PROTO, MESSAGE_PROTO, FILESYSTEM_PROTO, ANIMATION_PROTO,

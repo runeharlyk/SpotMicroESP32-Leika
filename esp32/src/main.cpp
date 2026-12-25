@@ -40,6 +40,7 @@
 #include <settings/placeholders.h>
 #include <settings/imu_settings.h>
 #include <settings/settings_topic.h>
+#include <utils/control_pacer.h>
 #include <variant.h>
 #include <algorithm>
 #include <atomic>
@@ -111,6 +112,7 @@ static bool anyTelemetrySubscribers() {
 Peripherals peripherals;
 ServoController servoController;
 MotionService motionService;
+static ControlPacer controlPacer {pdMS_TO_TICKS(10)};
 
 // The servo page's switch, applied by the control task between its writes (applyServoSwitch).
 enum class ServoSwitch : uint8_t { NONE, ON, OFF };
@@ -576,7 +578,8 @@ void setupEventSocket() {
              res.which_response = socket_message_CorrelationResponse_system_information_response_tag;
              res.response.system_information_response.has_analytics_data = true;
              res.response.system_information_response.has_static_system_information = true;
-             system_service::getAnalytics(res.response.system_information_response.analytics_data);
+             system_service::getAnalytics(res.response.system_information_response.analytics_data,
+                                        controlPacer);
              system_service::getStaticSystemInformation(
                  res.response.system_information_response.static_system_information);
          }},
@@ -1008,8 +1011,7 @@ static void recordTick(const TickTimes &times, const ImuSample &imu, ServoWrite 
 
 void SpotControlLoopEntry(void *) {
     ESP_LOGI("main", "Control task starting");
-    TickType_t xLastWakeTime = xTaskGetTickCount();
-    const TickType_t xFrequency = pdMS_TO_TICKS(10);
+    controlPacer.start();
 
     // The servo board starts before the sensor task probes the IMU: started in either order at once, their start-ups
     // shared the bus and the IMU went undetected on about half the boots of one build on the Spot Pico (2026-10-29).
@@ -1050,9 +1052,7 @@ void SpotControlLoopEntry(void *) {
         tickSeq++;
         lastTickStart = tickStart;
         ledService.loop();
-        // A tick that overran (a servo board that times out, a slow bus) starts the schedule afresh: catching
-        // up would run every missed tick back to back once the stall ends.
-        if (xTaskDelayUntil(&xLastWakeTime, xFrequency) == pdFALSE) xLastWakeTime = xTaskGetTickCount();
+        controlPacer.wait();
     }
 }
 
@@ -1157,7 +1157,7 @@ void serviceLoopEntry(void *) {
             system_service::sampleCpuUsage();
             if (anySubscribers(socket_message_Message_analytics_tag)) {
                 socket_message_AnalyticsData analytics = socket_message_AnalyticsData_init_zero;
-                system_service::getAnalytics(analytics);
+                system_service::getAnalytics(analytics, controlPacer);
                 emitToAll(analytics);
             }
         });

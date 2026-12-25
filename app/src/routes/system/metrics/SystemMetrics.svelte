@@ -22,6 +22,15 @@
     let temperatureChartElement: HTMLCanvasElement
     let temperatureChart: Chart
 
+    const lateTicks = $derived.by(() => {
+        const [previous, latest] = [$analytics.at(-2), $analytics.at(-1)]
+        if (!latest?.controlTicks) return undefined
+        const sinceStart = `${latest.controlTicksLate} of ${latest.controlTicks} since start`
+        const window = latest.controlTicks - (previous?.controlTicks || latest.controlTicks)
+        if (window <= 0) return sinceStart
+        return `${latest.controlTicksLate - previous!.controlTicksLate} of the last ${window}, ${sinceStart}`
+    })
+
     let refreshInterval: ReturnType<typeof setInterval> | undefined
 
     onMount(() => {
@@ -368,6 +377,9 @@
             <canvas bind:this={temperatureChartElement}></canvas>
         </div>
     </div>
+    {#if lateTicks}
+        <div class="px-2 text-sm" data-testid="late-ticks">Late control ticks: {lateTicks}</div>
+    {/if}
     <div class="w-full overflow-x-auto">
         <table class="table table-sm">
             <thead>

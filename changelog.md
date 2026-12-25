@@ -38,6 +38,7 @@ All notable changes to this project will be documented in this file.
 - Reports the internal RAM apart from PSRAM on the System Status page: free, the largest block and the least free since boot, with the allocations refused since boot, where the heap figures count PSRAM in and so never show internal RAM running out
 - Adds a sign-convention fixture, `platform_shared/sign_convention.json`, asserted by the firmware, simulation and app tests, and `docs/conventions.md`, which states the body frame, the leg numbering and the signs of the sticks, the body pose, the odometry and the goals
 - Adds where each control tick's time went to the telemetry: the motion update and its state step, odometry, goal and kinematics within the compute, and within the servo write the wait for the I2C bus apart from the transfer; the recording report prints them per mode, and the System Metrics page beside the other timings
+- Counts the control loop's late ticks, those still at work when the next was due, and shows them on the System Metrics page over the last two seconds and since the robot started, ported from the Hexapod
 
 ### Changed
 
@@ -66,6 +67,7 @@ All notable changes to this project will be documented in this file.
 - Draws the 3D views (the simulation, the robot's pose and the animation preview) only on a frame that changed what they show, instead of every animation frame, so an idle page leaves the GPU alone (Hexapod 442b4b5)
 - Updates the dependencies: the app to Vitest 5, TypeScript 6, ESLint 10, three.js 0.187 and nipplejs 1.0; the simulation to MuJoCo 3.14 (as the app), OpenCV 5 and torch 2.15; the firmware to led_strip 3 and, on the P4, ESP-IDF 5.5.6
 - Starts the controller page's simulated robot in Walk instead of Deactivated, so the sticks move it at once; the real robot still starts deactivated
+- Computes the walk and the leg kinematics in single precision, which the ESP32 has hardware for, instead of partly in software double precision (Hexapod 43e697e)
 
 ### Fixed
 
@@ -100,6 +102,7 @@ All notable changes to this project will be documented in this file.
 - Fixes goal moves reporting the target reached while the walk's stop still carried the robot on, 4.4 degrees past a 90 degree turn at full speed in the simulation, and curving off the line of a straight goal, 45 mm over a metre: a goal now judges where the walk's stop will leave the robot, slows over a zone its speed needs, holds a straight goal's heading and line, judges the pose once the walk has stood still and walks up to two corrective passes
 - Fixes the Python client's goal turns adding up the walks' heading drift, so a square of goals did not close: each turn now aims at the heading the script's goals meant; a goal whose reply was lost or interrupted by Ctrl-C is now cancelled
 - Fixes the wave tipping the Spot Pico towards its raised front left foot: it now shifts the body 20 mm back and 25 mm right before the foot lifts, instead of 10 mm each, which keeps the centre of mass 26 mm inside the three planted feet in the simulation instead of 9 mm
+- Fixes a robot turned by hand while it stands learning the turn as its gyro's bias, which left the odometry's heading turning on its own afterwards (Hexapod 194428c)
 
 ## [0.3.0]
 

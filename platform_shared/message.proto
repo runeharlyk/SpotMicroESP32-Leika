@@ -398,6 +398,10 @@ message AnalyticsData {
     uint32 largest_internal_block = 18;  // the largest internal allocation that would succeed
     uint32 min_free_internal = 19;       // the least internal RAM free since boot
     uint32 failed_allocations = 20;      // allocations refused since boot, from any heap
+    // The control loop's ticks since boot, and those still at work when the next was due. Zero ticks from firmware that
+    // does not count them.
+    uint32 control_ticks = 21;
+    uint32 control_ticks_late = 22;
 }
 
 // A task's least free stack since it started: how close it came to overflowing, and how much a trim could take.

@@ -339,7 +339,9 @@
       "free_internal": 17,
       "largest_internal_block": 18,
       "min_free_internal": 19,
-      "failed_allocations": 20
+      "failed_allocations": 20,
+      "control_ticks": 21,
+      "control_ticks_late": 22
     },
     "socket_message.AnimationEntry": {
       "name": 1,
