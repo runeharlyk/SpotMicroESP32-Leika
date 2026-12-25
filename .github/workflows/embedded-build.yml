@@ -33,6 +33,23 @@ permissions:
   contents: read
 
 jobs:
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Pinned, as clang-format's output changes between releases; esp32/.clang-format-ignore skips the generated headers.
+      - name: Install clang-format
+        run: pip install clang-format==18.1.8
+
+      - name: Firmware sources formatted
+        run: git ls-files 'esp32/*.h' 'esp32/*.hpp' 'esp32/*.c' 'esp32/*.cpp' | xargs clang-format --dry-run --Werror
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45

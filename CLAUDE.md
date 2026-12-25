@@ -67,5 +67,5 @@ uv run pytest -q
 ## Conventions
 
 - Commit messages are one line, a gitmoji and a present-tense verb: `✨ Adds ...`, `🐛 Fixes ...`.
-- C++ formatting follows `esp32/.clang-format`; the app follows Prettier and ESLint.
+- C++ formatting follows `esp32/.clang-format`, checked in CI with clang-format 18.1.8; the app follows Prettier and ESLint.
 - Tests run in CI per part: `firmware-port-tests.yml`, `frontend-tests.yml`, `simulation-tests.yml`, `proto-build.yml`, `embedded-build.yml`.

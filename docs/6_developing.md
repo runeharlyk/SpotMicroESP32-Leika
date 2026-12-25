@@ -75,7 +75,7 @@ pio run -e esp32-p4
 ```
 
 Build at least the environment you changed, and the others when you touched shared code.
-Format C++ with ClangFormat (`esp32/.clang-format`); no workflow checks it.
+Format C++ with ClangFormat 18.1.8 (`esp32/.clang-format`), as `uvx --from clang-format==18.1.8 clang-format -i <files>`: other releases format differently, and CI checks every tracked firmware source but the generated headers in `esp32/.clang-format-ignore`.
 
 ### Firmware host tests (`esp32/`, `platform_shared/`, `app/src/lib/simulation/firmware/`)
 
