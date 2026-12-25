@@ -68,6 +68,7 @@ All notable changes to this project will be documented in this file.
 - Updates the dependencies: the app to Vitest 5, TypeScript 6, ESLint 10, three.js 0.187 and nipplejs 1.0; the simulation to MuJoCo 3.14 (as the app), OpenCV 5 and torch 2.15; the firmware to led_strip 3 and, on the P4, ESP-IDF 5.5.6
 - Starts the controller page's simulated robot in Walk instead of Deactivated, so the sticks move it at once; the real robot still starts deactivated
 - Computes the walk and the leg kinematics in single precision, which the ESP32 has hardware for, instead of partly in software double precision (Hexapod 43e697e)
+- Switches limp servos on one after another over 1.3 s, the hips first and the knees last, with the legs waiting in the rest pose, instead of driving all twelve from unknown angles at once, which pulls the servo supply down; the servo page's "all servos" and a servo board that lost its power start the same way (Hexapod 087d6db)
 
 ### Fixed
 

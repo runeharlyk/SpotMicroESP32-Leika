@@ -1035,6 +1035,7 @@ void SpotControlLoopEntry(void *) {
         const ImuSample imu = peripherals.imuSample();
         const gesture_t gesture = peripherals.takeGesture();
         motionService.useServoSpeedLimit(servoController.speedLimit());
+        motionService.holdStill(servoController.startingUp());
         motionService.update(imu, updating() ? gesture_t::eGestureNone : gesture);
         if (motionService.takeModeApplied())
             motionService.isActive() ? servoController.activate() : servoController.deactivate();

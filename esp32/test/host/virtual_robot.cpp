@@ -239,6 +239,7 @@ void streamTelemetry() {
 void controlTick(uint32_t seq, int64_t previousStart, int64_t start) {
     const ImuSample imu = levelImu(start);
     motionService.useServoSpeedLimit(servoController.speedLimit());
+    motionService.holdStill(servoController.startingUp());
     motionService.update(imu, eGestureNone);
     if (motionService.takeModeApplied())
         motionService.isActive() ? servoController.activate() : servoController.deactivate();

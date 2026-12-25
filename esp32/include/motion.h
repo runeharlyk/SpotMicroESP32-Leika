@@ -62,6 +62,9 @@ class MotionService {
     /** How fast the servos turn a joint (deg/s), which caps the walk; from the control task, before update(). */
     void useServoSpeedLimit(float limit) { walkState.useServoSpeedLimit(limit); }
 
+    /** Holds the legs where they are, whatever the mode, while limp servos are switched on; before each update(). */
+    void holdStill(bool hold) { heldStill = hold; }
+
     /** Whether update() applied a mode message since the last call. */
     bool takeModeApplied() { return std::exchange(modeApplied, false); }
 
@@ -140,6 +143,7 @@ class MotionService {
     void holdPose(const anim::Pose &pose);
     void enterAnimate();
     void recordAnimationStatus();
+    void layBodyToRest();
     void stopLocomotion();
     void centreSticks();
     void startGoal(const Goal& goal, uint32_t id);
@@ -156,6 +160,7 @@ class MotionService {
     const KinConfig* config = nullptr;
     std::optional<Kinematics> kinematics;
     bool modeApplied = false;
+    bool heldStill = false;
     std::optional<KinematicsVariant> variantApplied;
 
     CommandMsg command = {0, 0, 0, 0, 0, 0, 0};

@@ -74,6 +74,7 @@ MAX_TILT_DIFF_DEG = 6.0
 # The ticks in which the two report different modes, as a share of a segment: the robot takes a tick or two to switch.
 MAX_MODE_MISMATCH = 0.05
 
+RISE_S = 1.0  # a robot switched on for the run rises from rest first, where the simulation starts out standing
 CYCLE_BINS = 50
 LIFT_M = 0.005  # a foot this far above its stand height is in the air: a sixth of the 30 mm lift
 JOINT_NAMES = [f"{leg}_{joint}" for leg in LEG_NAMES for joint in ("hip", "femur", "tibia")]
@@ -144,8 +145,10 @@ def record_robot(robot: Robot, backend: RealBackend) -> list[Trace]:
     variant = speed_model.known_variant(backend.features.variant)
     if variant != VARIANT:
         raise RobotError(f"the simulation models the Pico ({VARIANT}), not a {variant}")
-    backend.start_recording()
     robot.set_gait(Gait.TROT)
+    robot.stand()
+    robot.sleep(RISE_S)
+    backend.start_recording()
     for segment in SCRIPT:
         _command(robot, segment)
         robot.sleep(segment.seconds)

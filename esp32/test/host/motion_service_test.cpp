@@ -75,6 +75,37 @@ static void aTiltedOrKnockedRobotKeepsStanding() {
     CHECK(motion.mode() == socket_message_ModesEnum_STAND);
 }
 
+// While the servos are switched on one after another the legs wait in the rest pose, so the body rises only once every
+// leg can carry it, from there and not from where it was when the robot was last deactivated.
+static void aRobotStandsUpFromRestOnceItsServosAreOn() {
+    MotionService motion;
+    standPico(motion);
+    for (int i = 0; i < 200; i++) tick(motion);
+    float standing[12];
+    std::copy(motion.getAngles(), motion.getAngles() + 12, standing);
+    motion.inbox.postMode(socket_message_ModesEnum_REST);
+    for (int i = 0; i < 200; i++) tick(motion);
+    float resting[12];
+    std::copy(motion.getAngles(), motion.getAngles() + 12, resting);
+    motion.inbox.postMode(socket_message_ModesEnum_STAND);
+    for (int i = 0; i < 200; i++) tick(motion);
+
+    motion.inbox.postMode(socket_message_ModesEnum_DEACTIVATED);
+    tick(motion);
+    motion.inbox.postMode(socket_message_ModesEnum_STAND);
+    motion.holdStill(true);
+    for (int i = 0; i < 100; i++) {
+        tick(motion);
+        CHECK(motion.mode() == socket_message_ModesEnum_STAND);
+        for (int joint = 0; joint < 12; joint++) CHECK(std::fabs(motion.getAngles()[joint] - resting[joint]) < 0.6f);
+    }
+    motion.holdStill(false);
+    tick(motion);
+    for (int joint = 0; joint < 12; joint++) CHECK(std::fabs(motion.getAngles()[joint] - resting[joint]) < 2);
+    for (int i = 0; i < 200; i++) tick(motion);
+    for (int joint = 0; joint < 12; joint++) CHECK(std::fabs(motion.getAngles()[joint] - standing[joint]) < 0.6f);
+}
+
 static void withoutAVariantEveryModeButDeactivatedIsRefused() {
     MotionService motion;
     motion.useConfig(kinConfigFor(socket_message_KinematicsVariant_KINEMATICS_VARIANT_UNSET));
@@ -423,7 +454,8 @@ static void aClipPlaysFromStandAndHandsBackToStand() {
     CHECK(largestJointStep(motion, 220) < 3.0f);
     CHECK(motion.mode() == socket_message_ModesEnum_STAND);
     CHECK(motion.animationStatus().state == anim::State::IDLE);
-    CHECK(std::fabs(motion.getAngles()[2] - standKnee) <= 0.1f);
+    // Either reading lags its target by up to the 0.1 degree the angles are published at.
+    CHECK(std::fabs(motion.getAngles()[2] - standKnee) <= 0.2f);
 }
 
 static void aClipStartedWhileWalkingHandsBackToStand() {
@@ -593,6 +625,7 @@ static void aShownPoseIsRefusedUnpoweredDuringAClipAndAfterAMode() {
 }
 
 int main() {
+    aRobotStandsUpFromRestOnceItsServosAreOn();
     aShownPoseIsHeldAndEasedHomeOnStop();
     aLegChangingBetweenAFootAndJointsDoesNotJump();
     aShownPoseEasesHomeWhenItsClientLeaves();

@@ -101,6 +101,9 @@ A robot without a variant has neither: the motion service refuses every mode but
 The twelve joints are driven by a PCA9685 at 50 Hz from a 27 MHz oscillator.
 The board starts asleep with every channel off, so that the legs do not jump to the pose a board kept across a reset.
 It wakes when a mode that moves the legs (rest, stand, walk) is selected or the app activates the servos.
+Its servos are limp then, each at an angle nobody knows, and one that starts draws its stall current until it turns: they are switched on one after another, 0.1 s apart, the hips first, then the femurs and last the knees (`servos_in_turn.h`).
+The legs wait in the rest pose for the 1.3 s that takes, whatever the mode, and the mode takes them from there.
+A servo board that lost power starts the same way, and so does the servo page's "all servos" while they are limp.
 Selecting a mode without a motion state (deactivated, idle, calibration) puts it back to sleep.
 
 Each joint's PWM follows from three parts:

@@ -21,14 +21,20 @@ void MotionService::begin() {
 #if WALK_NN_POLICY
     walkNNVerified = WalkNNState::verifyPolicy();
 #endif
-    if (!config) return;
-    body_state.ym = config->default_body_height;
+}
+
+// Where a robot that takes its legs up starts from: limp, it sank to the floor whatever pose it last held.
+void MotionService::layBodyToRest() {
+    body_state = {};
+    body_state.ym = config->min_body_height;
     body_state.updateFeet(config->default_feet_positions);
 }
 
 void MotionService::setState(MotionState* newState) {
     if (state) {
         state->end();
+    } else if (newState) {
+        layBodyToRest();
     }
     state = newState;
     if (state) {
@@ -308,6 +314,10 @@ bool MotionService::advance(const ImuSample& imu, gesture_t gesture, int64_t now
     }
     float dt = (now - lastUpdate) / 1000000.0f;
     lastUpdate = now;
+    if (heldStill) {
+        kinematics->calculate_inverse_kinematics(body_state, new_angles);
+        return update_angles(new_angles, angles);
+    }
     int64_t lapStart = esp_timer_get_time();
     const auto lap = [&lapStart] {
         const int64_t at = esp_timer_get_time();

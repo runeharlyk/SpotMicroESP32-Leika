@@ -101,6 +101,9 @@ Write every outcome, failures included, into a new section above, headed with th
   Expected: the feet ease in over 0.5 s with no snap and no foot dragged.
 - **The tip on the rise:** `record.py --robot <ip> --seconds 10` while pressing STAND from REST, then `report_recording.py` on the file.
   Record: roll and pitch over the first 2 s, against the roll of -13 and pitch of +8 degrees measured before the compensation was held during the rise.
+- **The servos switched on in turn:** with the INA219 or a scope on the servo rail, press STAND from DEACTIVATED with the robot lying on the floor, then centre all servos from the servo page after switching them off and on.
+  Expected: the hips, the femurs and the knees move in that order, 0.1 s apart, the robot rises only after the last one, about 1.3 s after the press, and does not tip as the knees come on one corner at a time.
+  Record: the rail's lowest voltage, against the same press on the build before.
 - **The servo page's switch with the servos powered:** on the servo page switch the servos off, then on, then set one servo's PWM.
   Expected: off leaves every servo limp, and on drives nothing until the PWM is set, then only that servo moves (757a64eb).
 - **The servo supply:** measure the servo rail, with the INA219 at 0x41 where fitted, enter it on the servo page and set the low-battery cut-off.

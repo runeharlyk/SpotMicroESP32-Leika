@@ -78,6 +78,14 @@ def test_it_stands_and_walks_on_the_firmware_gait(robot):
     assert _joint_spread(robot, 1.0) > 5
 
 
+def test_a_mode_from_limp_returns_once_every_servo_is_on(robot, backend):
+    backend.start_recording()
+    robot.stand()
+    driven = [sum(pwm != 0 for pwm in tick.pwm) for tick in backend.recorded() if tick.mode == pb.STAND]
+    assert driven[0] == 1 and driven[-1] == 12
+    assert all(after - before in (0, 1) for before, after in zip(driven, driven[1:]))
+
+
 def test_the_dead_man_stop_halts_a_walk_whose_input_falls_silent(robot, monkeypatch):
     robot.stand()
     robot.set_velocity(robot.max_velocity().vx / 2, 0, 0)
