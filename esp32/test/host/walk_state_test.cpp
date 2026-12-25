@@ -102,15 +102,27 @@ static void autoPicksTheGaitBySpeedWithHysteresis() {
     }
 }
 
-// A WalkState in AUTO on the Mini, with the per-tick foot travel and the schedule swaps it made.
+constexpr KinematicsVariant VARIANTS[] = {socket_message_KinematicsVariant_SPOTMICRO_ESP32,
+                                          socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI,
+                                          socket_message_KinematicsVariant_SPOTMICRO_YERTLE};
+
+// A WalkState in AUTO, with the per-tick foot travel and the schedule swaps it made.
 struct AutoWalker {
-    const KinConfig &config = *kinConfigFor(socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI);
+    const KinConfig &config;
     WalkState walk;
     body_state_t body;
-    int swaps = 0, swapsWhileMoving = 0;
-    float worstFootStep = 0; // m in one tick, any foot, any axis
+    int swaps = 0;
+    bool swappedWithAFootUp = false;
+    float worstFootStep = 0;  // m in one tick, any foot, any axis
+    float worstSwapSlide = 0; // m in one tick, two feet planted since a swap apart or together, for 0.1 s after it
+    float slowest = INFINITY; // the body's commanded speed, as a share of the trot's top speed
+    float deepestKnee = 0, straightestKnee = 180; // degrees
+    std::array<bool, 4> plantedSinceSwap {};
+    int sinceSwap = 1000; // ticks
 
-    explicit AutoWalker(WALK_GAIT start) {
+    explicit AutoWalker(WALK_GAIT start,
+                        KinematicsVariant variant = socket_message_KinematicsVariant_SPOTMICRO_ESP32_MINI)
+        : config(*kinConfigFor(variant)) {
         walk.configure(config);
         body.ym = config.default_body_height;
         body.updateFeet(config.default_feet_positions);
@@ -118,50 +130,145 @@ struct AutoWalker {
         start == WALK_GAIT::CRAWL ? walk.set_mode_crawl() : walk.set_mode_trot();
     }
 
-    bool standingStill() const {
+    float speedShare() const {
+        WalkState trot;
+        trot.set_mode_trot();
         const gait_state_t &steps = walk.steps();
-        const auto down = walk.stance();
-        const bool still = std::fabs(steps.step_x) < 0.001f && std::fabs(steps.step_z) < 0.001f &&
-                           std::fabs(steps.step_angle) < 0.001f;
-        return still && down[0] && down[1] && down[2] && down[3];
+        const float stroke =
+            std::max(std::hypot(steps.step_x, steps.step_z) / config.max_step_length, std::fabs(steps.step_angle));
+        return stroke * walk.stanceRate(0.5f) / trot.stanceRate(0.5f);
     }
 
-    // Holds the forward stick `ly` and the turn stick `rx` for `ticks` ticks.
-    void hold(float ly, int ticks, float rx = 0) {
-        static_cast<MotionState &>(walk).handleCommand({0, ly, rx, 0, 0.5f, 0.5f, 0.5f});
+    // Holds the forward stick `ly`, the turn stick `rx` and the sideways stick `lx` for `ticks` ticks.
+    void hold(float ly, int ticks, float rx = 0, float lx = 0) {
+        static_cast<MotionState &>(walk).handleCommand({lx, ly, rx, 0, 0.5f, 0.5f, 0.5f});
+        Kinematics kinematics(config);
         for (int t = 0; t < ticks; t++) {
             const WALK_GAIT before = walk.gait();
-            const bool still = standingStill();
+            const auto down = walk.stance();
             float feet[4][3];
             for (int leg = 0; leg < 4; leg++)
                 for (int axis = 0; axis < 3; axis++) feet[leg][axis] = body.feet[leg][axis];
             static_cast<MotionState &>(walk).step(body, DT);
+            const auto downAfter = walk.stance();
             for (int leg = 0; leg < 4; leg++)
                 for (int axis = 0; axis < 3; axis++)
                     worstFootStep = std::max(worstFootStep, std::fabs(body.feet[leg][axis] - feet[leg][axis]));
+            sinceSwap++;
             if (walk.gait() != before) {
                 swaps++;
-                if (!still) swapsWhileMoving++;
+                sinceSwap = 0;
+                plantedSinceSwap.fill(true);
+                for (int leg = 0; leg < 4; leg++) swappedWithAFootUp |= !down[leg] || !downAfter[leg];
+            }
+            for (int leg = 0; leg < 4; leg++) plantedSinceSwap[leg] = plantedSinceSwap[leg] && downAfter[leg];
+            const auto apart = [](const auto &at, int a, int b) {
+                return std::hypot(at[a][0] - at[b][0], at[a][2] - at[b][2]);
+            };
+            for (int a = 0; a < 4 && sinceSwap < 10; a++)
+                for (int b = 0; b < a; b++)
+                    if (plantedSinceSwap[a] && plantedSinceSwap[b])
+                        worstSwapSlide =
+                            std::max(worstSwapSlide, std::fabs(apart(body.feet, a, b) - apart(feet, a, b)));
+            slowest = std::min(slowest, speedShare());
+            float angles[12];
+            kinematics.calculate_inverse_kinematics(body, angles);
+            for (int leg = 0; leg < 4; leg++) {
+                const float bend = angles[3 * leg + 2] - (config.kneeFollowsFemur ? angles[3 * leg + 1] : 0);
+                deepestKnee = std::max(deepestKnee, bend);
+                straightestKnee = std::min(straightestKnee, bend);
             }
         }
     }
 };
 
-// A stick pushed past the crawl's band mid-walk brings the walk to a standstill on all four feet, and it walks on in
-// the trot; a swap mid-stride would reassign every leg's phase and lift a loaded foot or drop a swinging one.
-static void autoSwapsTheGaitOnlyAtAStandstill() {
-    AutoWalker walker(WALK_GAIT::TROT);
-    walker.walk.set_auto_gait(true);
-    walker.hold(0.1f, 300);
-    CHECK(walker.walk.gait() == WALK_GAIT::CRAWL);
-    CHECK(walker.walk.steps().step_x > 0);
-    walker.hold(1.0f, 400);
-    CHECK(walker.walk.gait() == WALK_GAIT::TROT);
-    CHECK(walker.walk.steps().step_x > 0.9f * walker.config.max_step_length);
-    walker.hold(0.1f, 400);
-    CHECK(walker.walk.gait() == WALK_GAIT::CRAWL);
-    CHECK(walker.swaps == 3);
-    CHECK(walker.swapsWhileMoving == 0);
+// A stick that leaves the band of the gait in force mid-walk changes the gait while the body walks on: between two
+// steps, with all four feet down, no planted foot slides on the ground, and no knee leaves the walk's bounds. The swap
+// used to bring the walk to a standstill, which took the Pico about a second to walk at the new speed.
+static void autoSwapsTheGaitWithoutStopping() {
+    struct Direction {
+        float ly, rx, lx;
+    };
+    const Direction directions[] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.7f, 0, 0.7f}, {0.8f, -0.5f, 0}};
+    for (const KinematicsVariant variant : VARIANTS)
+        for (const Direction &d : directions)
+            for (int delay = 0; delay < 100; delay += 9) { // the stick moves anywhere in either gait's cycle
+                AutoWalker walker(WALK_GAIT::TROT, variant);
+                walker.walk.set_auto_gait(true);
+                const auto hold = [&](float stick, int ticks) {
+                    walker.hold(stick * d.ly, ticks, stick * d.rx, stick * d.lx);
+                };
+                hold(0.15f, 400 + delay);
+                CHECK(walker.walk.gait() == WALK_GAIT::CRAWL);
+                const int swaps = walker.swaps;
+                const float slow = walker.speedShare();
+                walker.slowest = INFINITY;
+                walker.deepestKnee = walker.worstSwapSlide = 0;
+                walker.straightestKnee = 180;
+                hold(0.6f, 250 + delay);
+                CHECK(walker.walk.gait() == WALK_GAIT::TROT);
+                hold(0.15f, 400);
+                CHECK(walker.walk.gait() == WALK_GAIT::CRAWL);
+                CHECK(walker.swaps == swaps + 2);
+                CHECK(!walker.swappedWithAFootUp);
+                const bool kept = walker.slowest > 0.95f * slow, smooth = walker.worstSwapSlide < 0.0001f;
+                const bool bent = walker.straightestKnee > WalkState::MIN_KNEE_BEND_DEG - 0.5f &&
+                                  walker.deepestKnee < WalkState::MAX_KNEE_BEND_DEG + 0.5f;
+                if (!kept || !smooth || !bent)
+                    std::printf(
+                        "%s ly=%.1f rx=%.1f lx=%.1f after %d ticks: slowest %.3f of %.3f, foot slide %.3f mm, "
+                        "knees %.1f to %.1f deg\n",
+                        variantName(variant), d.ly, d.rx, d.lx, delay, walker.slowest, slow,
+                        walker.worstSwapSlide * 1000, walker.straightestKnee, walker.deepestKnee);
+                CHECK(kept);
+                CHECK(smooth);
+                CHECK(bent);
+            }
+}
+
+// Letting the stick go at any moment about a swap ends the walk with every foot home, eased there, and it walks on
+// from that stand as from any other.
+static void autoStandsWithItsFeetHomeAfterASwap() {
+    AutoWalker trot(WALK_GAIT::TROT), crawl(WALK_GAIT::CRAWL);
+    trot.hold(1.0f, 300);
+    crawl.hold(1.0f, 600);
+    const float baseline = std::max(trot.worstFootStep, crawl.worstFootStep); // either gait's own fastest swing
+    for (const bool toTrot : {true, false})
+        for (int held = 1; held < 120; held += 3) {
+            AutoWalker walker(WALK_GAIT::TROT);
+            walker.walk.set_auto_gait(true);
+            walker.hold(toTrot ? 0.15f : 0.6f, 300);
+            walker.hold(toTrot ? 0.6f : 0.15f, held);
+            walker.hold(0, 3000);
+            float furthest = 0;
+            for (int leg = 0; leg < 4; leg++)
+                for (const int axis : {0, 2}) // level; a stop leaves them up to the stance's dip lower
+                    furthest = std::max(furthest, std::fabs(walker.body.feet[leg][axis] -
+                                                            walker.config.default_feet_positions[leg][axis]));
+            walker.hold(toTrot ? 0.15f : 0.6f, 200);
+            const bool home = furthest < 0.001f, eased = walker.worstFootStep <= baseline + 1e-4f;
+            if (!home || !eased)
+                std::printf("let go %d ticks after the stick %s: a foot %.2f mm from home, %.2f mm in a tick of %.2f\n",
+                            held, toTrot ? "rose" : "fell", furthest * 1000, walker.worstFootStep * 1000,
+                            baseline * 1000);
+            CHECK(home);
+            CHECK(eased);
+        }
+}
+
+// A stick let go from the rim passes through the crawl's band on its way to the centre: the trot stops in the trot.
+static void autoKeepsTheTrotOnAStickLetGo() {
+    for (const int release : {15, 60, 120}) // ticks from the rim to the centre
+        for (int delay = 0; delay < 50; delay++) {
+            AutoWalker walker(WALK_GAIT::TROT);
+            walker.walk.set_auto_gait(true);
+            walker.hold(1.0f, 200 + delay);
+            for (int tick = release; tick >= 0; tick--) walker.hold(float(tick) / release, 1);
+            walker.hold(0, 200);
+            CHECK(walker.walk.gait() == WALK_GAIT::TROT);
+            CHECK(walker.walk.standsStill());
+            CHECK(walker.swaps == 0);
+        }
 }
 
 // A stick pushed from the centre to the rim passes through the crawl's band on its way; the walk waits for it to
@@ -203,7 +310,7 @@ static void autoDoesNotChatterAtTheBoundary() {
     }
 }
 
-// Swapping at a standstill moves no foot further in a tick than either gait does by itself over the same walk.
+// Swapping the schedules moves no foot further in a tick than either gait does by itself over the same walk.
 static void autoSwapsWithoutAJump() {
     const auto profile = [](AutoWalker &walker) {
         for (const float stick : {0.0f, 0.15f, 0.0f, 0.95f, 0.0f, 0.15f, 0.95f, 0.15f, 0.0f}) walker.hold(stick, 400);
@@ -218,7 +325,6 @@ static void autoSwapsWithoutAJump() {
         std::printf("AUTO moved a foot %.2f mm in a tick, trot %.2f, crawl %.2f\n", autoWalker.worstFootStep * 1000,
                     trot.worstFootStep * 1000, crawl.worstFootStep * 1000);
     CHECK(autoWalker.swaps == 5);
-    CHECK(autoWalker.swapsWhileMoving == 0);
     CHECK(autoWalker.worstFootStep <= baseline + 1e-4f);
 }
 
@@ -415,7 +521,9 @@ int main() {
     autoCommandsOneSpeedPerStickInEitherGait();
     aNewStepHeightEasesARaisedFootUp();
     autoPicksTheGaitBySpeedWithHysteresis();
-    autoSwapsTheGaitOnlyAtAStandstill();
+    autoSwapsTheGaitWithoutStopping();
+    autoKeepsTheTrotOnAStickLetGo();
+    autoStandsWithItsFeetHomeAfterASwap();
     autoStartsInTheGaitTheSettledStickAsks();
     autoDoesNotChatterAtTheBoundary();
     autoSwapsWithoutAJump();

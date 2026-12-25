@@ -191,15 +191,23 @@ At the same stroke the crawl walks the body about 4.5 times slower than the trot
 Its full stroke is so 0.22 of the trot's top speed, where AUTO swaps to the trot; when both gaits walked the stick's own stroke, the swap changed the commanded speed 4.5 times.
 The crawl holds up to 0.22 and the trot down to 0.16, so a stick held near the boundary does not swap the schedules back and forth.
 The [reach limit](#reach-limit) still shortens what the legs cannot reach: on the Pico at height 0.5 the crawl walks about 0.82 of its full forward stroke, so the walked speed there still rises about 1.2 times at the swap, while on the full-size robot and the Yertle it does not change.
-A swap reassigns every leg's phase, which mid-stride would lift a loaded foot or drop a swinging one, so the walk swaps only at a standstill with all four feet down, and restarts at phase 0, where every foot is down in both schedules.
-A stick that leaves the band of the gait in force mid-walk therefore brings the walk to a stop first, as releasing the stick would, and it walks on in the other gait.
+A swap reassigns every leg's phase, which mid-stride would lift a loaded foot or drop a swinging one, so AUTO swaps between two steps, on a tick with all four feet down, and the body walks on at the speed it had (`swapWalking`):
+
+- The new schedule starts where the diagonal about to lift lifts first, and the stroke changes by the ratio of the gaits' paces.
+- The new schedule places the planted feet elsewhere, so each keeps moving with the ground from where it stands, and its next swing takes it to its place. One that would trail out of the leg's reach before that is dragged along at the edge of it.
+- The crawl hands over with the body shifted over three feet. The trot takes over 0.1 of a cycle into its all-feet-down quarter, which leaves 0.15 of a cycle to centre the body before the first pair lifts, and its reach bound counts the shift that is left.
+- The crawl waits until the stick has asked for it for 0.25 s and the trot has slowed to the crawl's top speed: a stick let go passes through the crawl's band on its way to the centre, and the trot should then stop as a trot.
+- A stick let go before every foot has swung eases the feet home, as it eases out the stroke.
+
+AUTO used to bring the walk to a stop first, which cost most of a second.
+Walking on tips MuJoCo's Pico more over the change, by up to 13 degrees instead of 9 (`simulation/tests/test_auto_gait.py`).
 A start from a standstill waits 0.25 s for the stick to settle, since a stick pushed from the centre to the rim passes through the crawl's band on its way.
-A trot also waits for the body to centre to within 1 mm: the crawl leaves it shifted over three feet, and the trot's reach bound leaves no room for a shift.
-A gait chosen in the app mid-stride is taken the same way (`select_gait`): the walk stops on all four feet, takes the schedule and walks on; taking it at once moved a joint at up to 4,400 deg/s.
+A trot started from a standstill also waits for the body to centre to within 1 mm: the crawl leaves it shifted over three feet.
+A gait chosen in the app mid-stride stops the walk on all four feet first (`select_gait`), as the same stroke walks the trot 4.5 times as fast as the crawl; taking it at once moved a joint at up to 4,400 deg/s.
 The trot centres the body however it was chosen, where a chosen one used to walk on with the crawl's shift and put the Pico's feet out of reach.
 A goal move keeps the gait AUTO had when it started, since its stick slows into the crawl's band near the target and its timeout is reckoned at the starting gait's pace.
 The robot reports AUTO as its gait, and each telemetry tick's `walked` field says which schedule the legs walk.
-This follows the Hexapod's AUTO gait (e1bdc83), which swaps only while it is not stepping, for the same reason.
+This follows the Hexapod's AUTO gait (82e0837), which also changes gait while it walks.
 
 ## Trot gait (12 point bezier curve)
 

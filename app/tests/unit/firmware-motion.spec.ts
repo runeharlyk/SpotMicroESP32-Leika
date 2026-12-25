@@ -11,9 +11,10 @@ import { ControllerData, ModesEnum } from '../../src/lib/platform_shared/message
 // The traces come from the firmware's own headers compiled on the host
 // (esp32/test/host/export_firmware_traces.py); regenerate them when the motion code changes.
 // The firmware computes in float and the app's kinematics in double; the acos amplifies float
-// rounding near a straight leg to about 0.006 degrees on the MINI.
+// rounding near a straight leg to about 0.006 degrees on the MINI. A foot carried across AUTO's change of gait is
+// moved on from its last position every tick, so the two builds' roundings add up to under 3 micrometres there.
 const ANGLE_TOLERANCE = 1e-2
-const POSITION_TOLERANCE = 1e-6
+const POSITION_TOLERANCE = 5e-6
 const ROTATION_TOLERANCE = 1e-5
 // MotionService::update_angles re-sends an angle only once it moved by this, in degrees.
 const ANGLE_EPSILON = 0.1

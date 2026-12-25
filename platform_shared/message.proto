@@ -474,7 +474,7 @@ message SystemInformation {
 enum WalkGaits {
     TROT = 0;
     CRAWL = 1;
-    AUTO = 2;  // the crawl for a short stick, the trot for a long one, picked each time the walk stands still
+    AUTO = 2;  // the crawl for a short stick, the trot for a long one, picked from the stick as the robot walks
 }
 
 message WalkGaitData {
