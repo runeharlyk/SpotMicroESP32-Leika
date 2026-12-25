@@ -24,6 +24,7 @@ LIFTED_M = 0.003  # a foot this far above the lowest one is in the air, whatever
 # The fused odometry's noise model; esp32/include/odometry.h gives the sources.
 GYRO_NOISE = 0.0012  # rad/s, a still Pico's gyro z, measured 2026-10-01
 BIAS_PRIOR = 0.05  # rad/s, domain_rand.py's per-episode gyro bias
+HAND_TURN_RATE = 3 * BIAS_PRIOR  # rad/s: a still robot's gyro further off the feet and the bias reads a turn by hand
 BIAS_WALK = 1e-4  # rad/s per square-root second, assumed
 KIN_STILL = 0.0002  # rad/s, the feet's yaw rate error at a standstill
 KIN_PER_SPEED = 2.0  # rad/s per m/s walked
@@ -147,6 +148,8 @@ class FusedOdometry:
         feet_variance = KIN_STILL**2 + self._motion_variance
         # Moving feet would teach the bias their undercount, a moving pose the servos' lag.
         if self._motion_variance < STILL_RATE**2 and self._pose_variance < POSE_STILL_RATE**2:
+            if abs(gyro_rate - feet_rate - self.bias) > HAND_TURN_RATE:
+                return (gyro_rate - self.bias) * dt
             gain = self._bias_variance / (self._bias_variance + GYRO_NOISE**2 + feet_variance)
             self.bias += gain * (gyro_rate - feet_rate - self.bias)
             self._bias_variance *= 1 - gain

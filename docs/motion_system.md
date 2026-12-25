@@ -218,6 +218,7 @@ The feet's yaw has no drift, but misses what the gait does not command: the trot
 The gyro has only white noise and the bias the boot calibration left.
 While the feet keep still, a scalar Kalman filter learns that bias from the difference of the two rates (a zero angular rate update); walking, it leaves the bias alone, since the difference then also holds the feet's undercount.
 It also leaves it alone while the body's pose moves (the stand's twist and shift) and for a while after: a slow twist turns the feet by less than the still threshold, but the servos follow it late, and the gyro would read their lag as bias.
+A still robot whose gyro reads more than 0.15 rad/s off the feet and the learnt bias (three times the bias prior) is being turned by hand: the heading takes the gyro's turn, and nothing is learnt from it.
 The heading integrates the two rates weighted by their variances: the gyro's while walking, mostly the feet's while standing.
 The position integrates the feet's displacement in that heading.
 The gyro's rate for a tick is its mean since the sample the last tick took (`GyroYawRate`): the sensor task integrates the z rate over every read, and the control task takes the newest sample at the same point of each tick, so one sample held for the tick would alias what the rate does between samples into the heading.

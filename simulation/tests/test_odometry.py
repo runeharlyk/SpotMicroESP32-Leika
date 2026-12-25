@@ -76,6 +76,19 @@ def test_a_moving_body_pose_teaches_the_bias_nothing():
     assert odometry.bias == pytest.approx(0.01, abs=1e-3)
 
 
+# As odometry_test.cpp's aTurnByHandTurnsTheHeadingAndTeachesTheBiasNothing: only the gyro sees the turn of a standing
+# robot picked up, so the heading follows it and the bias learnt before stays.
+def test_a_turn_by_hand_turns_the_heading_and_teaches_the_bias_nothing():
+    feet = np.array([[0.08, 0.0, 0.07], [0.08, 0.0, -0.07], [-0.08, 0.0, 0.07], [-0.08, 0.0, -0.07]])
+    stance, dt, bias = [True] * 4, 0.01, 0.02
+    odometry = FusedOdometry()
+    for rate, seconds in ((0.0, 1), (1.0, 2), (0.0, 1)):
+        for _ in range(round(seconds / dt)):
+            odometry.update(feet, stance, gyro_rate=rate + bias, dt=dt)
+    assert odometry.bias == pytest.approx(bias, abs=0.002)
+    assert odometry.estimate.yaw == pytest.approx(2.0, abs=0.02)
+
+
 # The commanded feet overlook what the physics adds: on spot_pico the Bezier swing starts and ends with the foot
 # still at floor height, 1.5 strokes out, so it pushes the body on beyond the stance stroke. Measured over 4 s after
 # a second's settling, the odometry falls short of MuJoCo's base by about 7 % forward (0.160 m of 0.172 m), 10 %

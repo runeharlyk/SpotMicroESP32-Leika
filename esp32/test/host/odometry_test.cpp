@@ -167,6 +167,30 @@ static void aStillRobotLearnsItsGyroBias() {
     CHECK_NEAR(odometry.estimate().yaw, 0, 0.005);
 }
 
+// A bias twice the prior's scale is rare but no hand's turn, so it is learnt like a small one.
+static void aStillRobotLearnsALargeGyroBias() {
+    FusedOdometry odometry;
+    TestRobot robot;
+    robot.bias = 2 * FusedOdometry::BIAS_PRIOR;
+    for (int t = 0; t < TICKS_PER_S; t++) robot.tick(odometry);
+    CHECK_NEAR(odometry.gyroBias(), robot.bias, 0.005);
+}
+
+// A standing robot picked up and turned: its feet keep still under the body, so only the gyro sees the turn. The
+// heading follows it, and the bias learnt before stays.
+static void aTurnByHandTurnsTheHeadingAndTeachesTheBiasNothing() {
+    FusedOdometry odometry;
+    TestRobot robot;
+    robot.bias = 0.02f, robot.feetScale = 0;
+    for (int t = 0; t < TICKS_PER_S; t++) robot.tick(odometry);
+    robot.rate = 1;
+    for (int t = 0; t < 2 * TICKS_PER_S; t++) robot.tick(odometry);
+    robot.rate = 0;
+    for (int t = 0; t < TICKS_PER_S; t++) robot.tick(odometry);
+    CHECK_NEAR(odometry.gyroBias(), robot.bias, 0.002);
+    CHECK_NEAR(angleBetween(odometry.estimate().yaw, robot.yaw), 0, 0.02);
+}
+
 // The bias a boot calibration leaves turns a gyro's heading by 0.6 rad in a minute; the feet hold the fused one.
 static void standingStillDriftsLessThanTheGyro() {
     FusedOdometry odometry;
@@ -574,6 +598,8 @@ int main() {
     aFootInTheAirDoesNotCountWhateverThePhase();
     resetting();
     aStillRobotLearnsItsGyroBias();
+    aStillRobotLearnsALargeGyroBias();
+    aTurnByHandTurnsTheHeadingAndTeachesTheBiasNothing();
     standingStillDriftsLessThanTheGyro();
     aTurnTheFeetUndercountIsCorrectedByTheGyro();
     walkingAnArcFollowsTheFusedHeading();
