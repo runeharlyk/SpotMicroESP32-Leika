@@ -1,23 +1,25 @@
-import { describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, expect } from 'vitest'
 import esp32 from '../fixtures/firmware-trace-SPOTMICRO_ESP32.json'
 import mini from '../fixtures/firmware-trace-SPOTMICRO_ESP32_MINI.json'
 import yertle from '../fixtures/firmware-trace-SPOTMICRO_YERTLE.json'
-import { ANGLE_EPSILON, DIR, FirmwareMotion } from '../../src/lib/simulation/firmware/motion'
-import { inverseKinematics } from '../../src/lib/simulation/firmware/kinematics'
+import { FirmwareMotion, LEVEL, loadMotion } from '../../src/lib/simulation/firmware/motion'
+import type { MotionModule } from '../../src/lib/simulation/firmware/motion_wasm.mjs'
+import { DIR, inverseKinematics } from '../../src/lib/simulation/firmware/kinematics'
 import { kinConfig, type Variant } from '../../src/lib/simulation/firmware/kin-config'
 import { ControllerData, ModesEnum } from '../../src/lib/platform_shared/message'
 
 // The traces come from the firmware's own headers compiled on the host
 // (esp32/test/host/export_firmware_traces.py); regenerate them when the motion code changes.
-// The firmware computes in float and this port in double. The gait's phase and swing curve are
-// emulated at float precision (their rounding changes decisions); the IK is not, and its acos
-// amplifies float rounding near a straight leg to about 0.006 degrees on the MINI, well below
-// both servo resolution and the firmware's own 0.1 degree re-send threshold.
-// That noise can put a change that lands on the threshold itself on the other side of it; the
-// IK is then still pinned tick by tick, and the angle sent may lag by up to the threshold until
-// the port's and the firmware's sent angles meet again.
+// The firmware computes in float and the app's kinematics in double; the acos amplifies float
+// rounding near a straight leg to about 0.006 degrees on the MINI.
 const ANGLE_TOLERANCE = 1e-2
 const POSITION_TOLERANCE = 1e-6
+const ROTATION_TOLERANCE = 1e-5
+// MotionService::update_angles re-sends an angle only once it moved by this, in degrees.
+const ANGLE_EPSILON = 0.1
+// The trace starts at the default height and sinks to rest, where the robot has lain a while; by this tick, 0.6 s after
+// both were told to stand, nothing is left of the difference.
+const HEIGHTS_MET = 110
 
 type Trace = typeof esp32
 type Tick = Trace['ticks'][number]
@@ -37,78 +39,86 @@ const sameCommand = (a: Tick['cmd'], b: Tick['cmd']) =>
 const worst = (actual: number[], expected: number[]) =>
     Math.max(...actual.map((value, i) => Math.abs(value - expected[i])))
 
-describe.each([esp32, mini, yertle] as Trace[])('firmware motion port ($variant)', trace => {
+let wasm: MotionModule
+beforeAll(async () => {
+    wasm = await loadMotion()
+})
+
+describe.each([esp32, mini, yertle] as Trace[])('firmware motion ($variant)', trace => {
+    const variant = trace.variant as Variant
+
     it('uses the firmware dimensions of this variant', () => {
-        const cfg = kinConfig(trace.variant as Variant)
+        const cfg = kinConfig(variant)
         for (const [key, value] of Object.entries(trace.kin)) {
             expect(cfg[key as keyof typeof trace.kin], key).toBeCloseTo(value, 6)
         }
     })
 
-    it('reproduces every tick of the firmware: body state and servo angles', () => {
-        const cfg = kinConfig(trace.variant as Variant)
-        const motion = new FirmwareMotion(trace.variant as Variant)
+    it('solves the leg angles of every body the firmware poses', () => {
+        const cfg = kinConfig(variant)
+        for (const { step, body, ik } of trace.ticks)
+            expect(worst(inverseKinematics(cfg, body), ik), `step ${step}`).toBeLessThan(
+                ANGLE_TOLERANCE
+            )
+    })
+
+    it('walks and stands as the robot does', () => {
+        const motion = new FirmwareMotion(wasm, variant)
+        motion.setMode(ModesEnum.REST)
+        for (let tick = 0; tick < 300; tick++) motion.update(trace.dt, LEVEL)
         let previous: Tick | undefined
-        let sent = new Array(12).fill(0)
-        const lagging = new Array(12).fill(false)
         for (const tick of trace.ticks) {
             // Messages arrive in the order the trace program replays them: mode, gait, input.
-            if (!previous || tick.mode !== previous.mode) motion.setMode(tick.mode)
+            if (tick.mode !== previous?.mode) motion.setMode(tick.mode)
             if (previous && tick.gait !== previous.gait) motion.setGait(tick.gait)
             if (!previous || !sameCommand(tick.cmd, previous.cmd))
                 motion.handleInput(controllerData(tick.cmd))
             previous = tick
 
-            const angles = motion.update(trace.dt, tick.imu as [number, number])
+            const [roll, pitch] = tick.imu
+            const angles = motion.update(trace.dt, { ...LEVEL, roll, pitch })
             const where = `step ${tick.step} (mode ${tick.mode}, gait ${tick.gait})`
             expect(motion.walkedGait(), `${where} walked`).toBe(tick.walked)
-            const { body } = motion
-            const { feet, ...pose } = tick.body
-            for (const [key, value] of Object.entries(pose)) {
-                expect(
-                    Math.abs(body[key as keyof typeof pose] - value),
-                    `${where} body.${key}`
-                ).toBeLessThan(
-                    key === 'xm' || key === 'ym' || key === 'zm' ?
-                        POSITION_TOLERANCE
-                    :   ANGLE_TOLERANCE
-                )
-            }
-            expect(worst(body.feet.flat(), feet.flat()), `${where} feet`).toBeLessThan(
+            const { feet, omega, phi, psi, xm, ym, zm } = motion.body
+            expect(worst(feet.flat(), tick.body.feet.flat()), `${where} feet`).toBeLessThan(
                 POSITION_TOLERANCE
             )
-            expect(worst(inverseKinematics(cfg, body), tick.ik), `${where} ik`).toBeLessThan(
-                ANGLE_TOLERANCE
+            expect(
+                worst([omega, phi, psi], [tick.body.omega, tick.body.phi, tick.body.psi]),
+                `${where} rotation`
+            ).toBeLessThan(ROTATION_TOLERANCE)
+            expect(worst([xm, zm], [tick.body.xm, tick.body.zm]), `${where} shift`).toBeLessThan(
+                POSITION_TOLERANCE
             )
-            tick.ik.forEach((angle, i) => {
-                const change = Math.abs(angle * DIR[i] - sent[i])
-                if (Math.abs(change - ANGLE_EPSILON) < ANGLE_TOLERANCE) lagging[i] = true
-                const error = Math.abs(angles[i] - tick.angles[i])
-                if (error < ANGLE_TOLERANCE) lagging[i] = false
-                expect(error, `${where} angle ${i}`).toBeLessThan(
-                    lagging[i] ? 2 * ANGLE_EPSILON + ANGLE_TOLERANCE : ANGLE_TOLERANCE
-                )
-            })
-            sent = tick.angles
+            if (tick.step < HEIGHTS_MET) continue
+            expect(Math.abs(ym - tick.body.ym), `${where} height`).toBeLessThan(POSITION_TOLERANCE)
+            expect(
+                worst(
+                    angles,
+                    tick.ik.map((angle, i) => angle * DIR[i])
+                ),
+                `${where} angles`
+            ).toBeLessThan(ANGLE_EPSILON + ANGLE_TOLERANCE)
         }
+        motion.dispose()
     })
 })
 
 // MotionService::setState: a client that sends its sticks only once the robot reports the mode (the Python client
 // does) saw the body leave for the new state's own height until they came, 14 degrees at a joint within 0.3 s.
-describe('firmware motion port, a mode taking over', () => {
+describe('firmware motion, a mode taking over', () => {
     it('keeps the height and the sticks the controller last sent', () => {
-        const motion = new FirmwareMotion('SPOTMICRO_ESP32_MINI')
+        const motion = new FirmwareMotion(wasm, 'SPOTMICRO_ESP32_MINI')
         const drift = (ticks: number, from: number[]) =>
             Math.max(
-                ...Array.from({ length: ticks }, () => worst(motion.update(0.01, [0, 0]), from))
+                ...Array.from({ length: ticks }, () => worst(motion.update(0.01, LEVEL), from))
             )
         motion.setMode(ModesEnum.STAND)
         motion.handleInput(
             ControllerData.create({ left: {}, right: {}, height: 0.7, speed: 0.5, s1: 0.5 })
         )
-        for (let i = 0; i < 100; i++) motion.update(0.01, [0, 0])
-        const standing = motion.update(0.01, [0, 0])
+        for (let i = 0; i < 100; i++) motion.update(0.01, LEVEL)
+        const standing = motion.update(0.01, LEVEL)
 
         motion.setMode(ModesEnum.WALK)
         expect(drift(30, standing)).toBeLessThanOrEqual(ANGLE_EPSILON)

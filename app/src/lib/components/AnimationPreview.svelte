@@ -18,7 +18,7 @@
     import { populateModelCache } from '$lib/utilities/model-utilities'
     import { kinConfig, type Variant } from '$lib/simulation/firmware/kin-config'
     import { BodyState } from '$lib/simulation/firmware/kinematics'
-    import { DIR } from '$lib/simulation/firmware/motion'
+    import { DIR } from '$lib/simulation/firmware/kinematics'
     import { jointTargets } from '$lib/simulation/controllers'
     import { JOINT_MAPS } from '$lib/simulation/robots'
     import { poseToAngles, stancePose, toBodyState, type Vec3 } from '$lib/animation/player'

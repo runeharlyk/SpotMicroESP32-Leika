@@ -39,5 +39,5 @@ export async function loadSimulation(
         fetchOk(robot.sceneFile).then(response => response.text()),
         meshesFrom(robot.meshZip)
     ])
-    return { mujoco, scene: { id: robot.id, sceneXml, meshes } }
+    return { mujoco, scene: { id: robot.id, forward: robot.forward, sceneXml, meshes } }
 }

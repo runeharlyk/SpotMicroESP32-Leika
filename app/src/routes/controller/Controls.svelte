@@ -19,7 +19,8 @@
         driveMode,
         drivenGait,
         drivenMode,
-        drivesSimulation
+        drivesSimulation,
+        simulation
     } from '$lib/stores/drive'
     import type { vector } from '$lib/types/models'
     import { gamepadButtonsEdges, gamepadStickInput, hasGamepad } from '$lib/stores/gamepad'
@@ -140,6 +141,9 @@
     const clipsPlayable = $derived(
         $drivenMode === ModesEnum.STAND || $drivenMode === ModesEnum.ANIMATE
     )
+    const simulatedPlayer = simulation.player
+    // The firmware holds a heading, on a robot and simulated; the training controller, which plays no clips, does not.
+    const holdsHeading = $derived(!$drivesSimulation || $simulatedPlayer !== null)
 </script>
 
 <div class="absolute top-0 left-0 h-dvh w-full">
@@ -240,8 +244,7 @@
                 <div class="min-w-0">{@render slider('height', 'Body height')}</div>
                 {#if walking}
                     <div class="min-w-0">{@render slider('s1', 'Step height')}</div>
-                    <!-- The simulation walks without the hold. -->
-                    {#if !$drivesSimulation}
+                    {#if holdsHeading}
                         <label class="col-span-2 flex items-center gap-2 text-xs font-medium">
                             <input
                                 type="checkbox"

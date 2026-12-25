@@ -3,7 +3,7 @@ import { get } from 'svelte/store'
 import { input } from '$lib/stores/model-store'
 import { ControllerData, ModesEnum } from '$lib/platform_shared/message'
 import { stopped } from '$lib/control-link'
-import { FirmwareMotion } from '$lib/simulation/firmware/motion'
+import { FirmwareMotion, LEVEL, loadMotion } from '$lib/simulation/firmware/motion'
 import { CONTROL_DT } from '$lib/simulation/timing'
 
 // Getting this wrong leaves the robot holding its last commanded gait with no operator watching.
@@ -37,14 +37,13 @@ describe('neutralised controller command', () => {
         expect(neutral.speed).toBe(before.speed)
     })
 
-    // The firmware's motion code (simulation/firmware, pinned to the headers), as the robot runs it.
-    it('produces a command the firmware gait brings to rest', () => {
-        const motion = new FirmwareMotion('SPOTMICRO_ESP32')
+    it('produces a command the firmware gait brings to rest', async () => {
+        const motion = new FirmwareMotion(await loadMotion(), 'SPOTMICRO_ESP32')
         motion.setMode(ModesEnum.WALK)
         motion.handleInput(get(input))
         const feet = () => motion.body.feet.map(foot => [foot[0], foot[2]])
         const walk = (ticks: number) => {
-            for (let i = 0; i < ticks; i++) motion.update(CONTROL_DT, [0, 0])
+            for (let i = 0; i < ticks; i++) motion.update(CONTROL_DT, LEVEL)
         }
         walk(100)
         const walking = feet()

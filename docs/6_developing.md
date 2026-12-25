@@ -57,9 +57,12 @@ pnpm build       # the hosted app, as the Deploy GitHub Pages workflow builds it
 
 - `pnpm format` rewrites the files with Prettier (`app/.prettierrc`).
 - `pnpm test:unit` runs Vitest in watch mode. Use `pnpm exec vitest run tests/unit/<file>.spec.ts` for one file.
+- The simulation runs the firmware's own motion code, which `pnpm motion` compiles to WebAssembly (`app/scripts/build_motion.js`); `pnpm dev`, `pnpm build` and the unit tests run it too, and it rebuilds only when that code changes.
+  It needs the nanopb submodule, Python, and Emscripten: `em++` on `PATH` or `$EMSDK`, or the Docker image pulled once with `docker pull emscripten/emsdk:7.0.5`.
+  Without them the rest of the app works, but the simulation does not load and its tests fail.
 - Tests are in `app/tests/unit`. They mount pages and components in jsdom, and the socket tests talk to a real WebSocket server.
 
-This is the `Frontend Tests` workflow, triggered by changes in `app/**` and `simulation/src/resources/**`.
+This is the `Frontend Tests` workflow, triggered by changes in `app/**` and `simulation/src/resources/**`, and in the firmware code the app's simulation runs (`esp32/src/motion.cpp`, `esp32/include/**`, `esp32/test/host/**`, `platform_shared/**`).
 
 ### Firmware (`esp32/`, `platform_shared/`, `boards/`, `platformio.ini`)
 
@@ -95,7 +98,7 @@ pnpm exec vitest run tests/unit/firmware-motion.spec.ts tests/unit/animation-pla
 ```
 
 - `esp32/test/scripts` tests the secrets check, and `esp32/test/host` builds and runs each C++ test program.
-- `export_firmware_traces.py` regenerates `app/tests/fixtures/firmware-trace-*.json` from the firmware code. The web app's TypeScript port of the motion code is tested against them, so commit the regenerated files when the motion code changes.
+- `export_firmware_traces.py` regenerates `app/tests/fixtures/firmware-trace-*.json` from the firmware code. The app's kinematics, its WebAssembly build of the motion code and the simulation's NumPy port are tested against them, so commit the regenerated files when the motion code changes.
 - `export_animation_traces.py` does the same for the animation player: it regenerates `app/tests/fixtures/animation-trace-*.json` from the built-in clips, which pin `app/src/lib/animation/player.ts`. Run `esp32/scripts/pack_animations.py` first when a clip in `animations/` changed.
 
 ### Simulation (`simulation/`, `platform_shared/`)

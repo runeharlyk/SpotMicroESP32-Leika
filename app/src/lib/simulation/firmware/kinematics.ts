@@ -4,6 +4,9 @@ import type { KinConfig } from './kin-config'
 export const DEG2RAD_F = 0.0174532
 export const RAD2DEG_F = 57.2957795
 
+/** JOINT_DIRECTION of esp32/include/kinematics.h: each servo's angle is its joint's IK angle times this. */
+export const DIR = [1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1]
+
 /** body_state_t: body pose (degrees, metres) and the four foot targets (x forward, y up, z sideways). */
 export class BodyState {
     omega = 0

@@ -1,7 +1,8 @@
-import type { ControllerData } from '$lib/platform_shared/message'
+import { ModesEnum } from '$lib/platform_shared/message'
 import type { Variant } from '$lib/kinematics-variants'
-import { DIR, FirmwareMotion } from './firmware/motion'
-import { DEG2RAD_F, inverseKinematics } from './firmware/kinematics'
+import { FirmwareMotion, type ImuReading } from './firmware/motion'
+import type { MotionModule } from './firmware/motion_wasm.mjs'
+import { DEG2RAD_F } from './firmware/kinematics'
 import { JOINT_NAMES, PicoController } from './pico-gait'
 import { simulationSticks } from './controls'
 import type { ClipPlayer, SimController, SimControls } from './robot-sim'
@@ -39,24 +40,14 @@ export interface JointMap {
     kneeRelativeToBody?: boolean
 }
 
-const sameInput = (a: ControllerData, b: ControllerData) =>
-    a.left?.x === b.left?.x &&
-    a.left?.y === b.left?.y &&
-    a.right?.x === b.right?.x &&
-    a.right?.y === b.right?.y &&
-    a.height === b.height &&
-    a.speed === b.speed &&
-    a.s1 === b.s1
-
 /**
- * The firmware's motion code (firmware/motion.ts, pinned to the headers). It receives mode, gait
- * and input only when they change, as the app's messages reach the robot, plays clips as it does,
- * and holds its last angles while deactivated.
+ * The firmware's motion code (firmware/motion.ts). Mode and gait reach it only when they change, as the app's messages
+ * reach the robot, so one the robot left on its own, by falling, is not asked for again. It holds its last angles while
+ * deactivated.
  */
 export class FirmwareController implements SimController {
     private motion: FirmwareMotion
-    private previous:
-        { mode: SimControls['mode']; gait: SimControls['gait']; input: ControllerData } | undefined
+    private previous: { mode: SimControls['mode']; gait: SimControls['gait'] } | undefined
     readonly clips: ClipPlayer = {
         playClip: (clip, params) => this.motion.playClip(clip, params),
         stopClip: () => this.motion.stopClip(),
@@ -64,31 +55,32 @@ export class FirmwareController implements SimController {
     }
 
     constructor(
+        private readonly wasm: MotionModule,
         private readonly variant: Variant,
         private readonly map: JointMap
     ) {
-        this.motion = new FirmwareMotion(variant)
+        this.motion = new FirmwareMotion(wasm, variant)
     }
 
     reset() {
-        this.motion = new FirmwareMotion(this.variant)
+        this.motion.dispose()
+        this.motion = new FirmwareMotion(this.wasm, this.variant)
         this.previous = undefined
-        // The pose the firmware's body starts in, before any mode moves it.
-        const { cfg, body } = this.motion
-        return this.targets(inverseKinematics(cfg, body).map((angle, i) => angle * DIR[i]))
+        // Lying in the rest pose, from which the firmware raises a robot that takes up its legs.
+        this.motion.setMode(ModesEnum.REST)
+        return jointTargets(this.map, this.motion.angles())
     }
 
-    tick({ input, mode, gait, imu }: SimControls) {
-        const previous = this.previous
-        if (!previous || mode !== previous.mode) this.motion.setMode(mode)
-        if (!previous || gait !== previous.gait) this.motion.setGait(gait)
-        if (!previous || !sameInput(input, previous.input)) this.motion.handleInput(input)
-        this.previous = { mode, gait, input: structuredClone(input) }
-        return this.targets(this.motion.update(CONTROL_DT, imu))
+    tick({ input, mode, gait }: SimControls, imu: ImuReading) {
+        if (mode !== this.previous?.mode) this.motion.setMode(mode)
+        if (gait !== this.previous?.gait) this.motion.setGait(gait)
+        this.previous = { mode, gait }
+        this.motion.handleInput(input)
+        return jointTargets(this.map, this.motion.update(CONTROL_DT, imu))
     }
 
-    private targets(servoDegrees: number[]) {
-        return jointTargets(this.map, servoDegrees)
+    dispose() {
+        this.motion.dispose()
     }
 }
 

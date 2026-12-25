@@ -149,14 +149,27 @@ describe('controller panel', () => {
         expect(get(outControllerData)).toMatchObject({ holdHeading: true, left: { y: 1 } })
     })
 
-    it('offers no heading hold standing, nor for the simulation, which walks without one', () => {
+    it('offers no heading hold standing', () => {
         open(ModesEnum.STAND)
         expect(headingToggle()).toBeUndefined()
-        mode.set(ModeData.create({ mode: ModesEnum.WALK }))
+    })
+
+    it("offers the simulated robot the heading hold under the firmware's controller, not under the training one", () => {
+        open(ModesEnum.WALK)
         simulation.mode.set(ModesEnum.WALK)
         driveSimulation(true)
         flushSync()
         expect(headingToggle()).toBeUndefined()
+
+        simulation.player.set({
+            playClip: () => true,
+            stopClip: () => {},
+            animationStatus: () => AnimationStatus.create()
+        })
+        flushSync()
+        headingToggle()!.click()
+        expect(get(simulation.input).holdHeading).toBe(true)
+        expect(get(outControllerData).holdHeading).toBe(false)
     })
 
     it('shows a mode the robot reports but nobody picks, such as a clip playing', () => {

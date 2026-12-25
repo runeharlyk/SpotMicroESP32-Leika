@@ -82,6 +82,9 @@ class MotionService {
 
     inline bool isActive() { return state != nullptr; }
 
+    /** The body pose and feet of the last update(); for the control task. */
+    const body_state_t& bodyState() const { return body_state; }
+
     /** The mode and gait in force, for the socket's task to report: the robot, not the app, owns them. */
     socket_message_ModesEnum mode() const { return currentMode.load(); }
     socket_message_WalkGaits gait() const { return currentGait.load(); }

@@ -76,6 +76,7 @@ All notable changes to this project will be documented in this file.
 - Settings changed while the robot moves take effect at once and are written to flash when it stands still, since a flash write stops the control loop (Hexapod 2d9ad71)
 - Updates nanopb to upstream's November 2026 master, for its decoder fixes (Hexapod 120152a)
 - Moves the simulated robot of the Python client (`Robot("simulation")`) with the firmware's own motion code, built for the computer on first use, instead of Python copies of it: it now crawls, stands at the height asked for, rises from rest and lets go after a fall, and its joint targets match the firmware within 1 degree instead of 4; it needs a C++20 g++
+- Moves the app's simulated robots with the firmware's own motion code, compiled to WebAssembly, instead of a TypeScript copy of it, and feeds it the tilt and gyro of the simulated body: they rise from rest, level themselves, hold a heading when asked to and let go after a fall; building or testing the app now needs Emscripten or its Docker image
 
 ### Fixed
 

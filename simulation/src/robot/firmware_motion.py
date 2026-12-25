@@ -21,7 +21,8 @@ PREFIX = "firmware_motion-"
 
 
 class Snapshot(ctypes.Structure):
-    """MotionSnapshot of motion_api.cpp: angles in degrees, servo space; modes, gaits and states as the protocol's."""
+    """MotionSnapshot of motion_api.cpp up to the body, which only the web app reads: angles in degrees, servo space;
+    modes, gaits and states as the protocol's."""
 
     _fields_ = [("angles", ctypes.c_float * 12), ("mode", ctypes.c_int32), ("gait", ctypes.c_int32),
                 ("walked_gait", ctypes.c_int32), ("lx", ctypes.c_float), ("ly", ctypes.c_float), ("rx", ctypes.c_float),
@@ -41,7 +42,6 @@ class ImuReading:
 
     roll: float = 0.0
     pitch: float = 0.0
-    yaw: float = 0.0
     gyro: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
@@ -98,7 +98,7 @@ def _library() -> ctypes.PyDLL:
         "motion_cancel_goal": (None, [robot]),
         "motion_odometry": (ctypes.POINTER(OdometryEstimate), [robot]),
         "motion_reset_odometry": (None, [robot]),
-        "motion_tick": (ctypes.POINTER(Snapshot), [robot, *[real] * 7]),
+        "motion_tick": (ctypes.POINTER(Snapshot), [robot, *[real] * 6]),
     }
     for name, (result, arguments) in signatures.items():
         function = getattr(library, name)
@@ -164,5 +164,5 @@ class FirmwareMotion:
 
     def tick(self, dt: float, imu: ImuReading) -> Snapshot:
         """One control tick `dt` seconds after the last; a tick of 0 s only takes what was asked for."""
-        snapshot = self._library.motion_tick(self._robot, dt, imu.roll, imu.pitch, imu.yaw, *imu.gyro)
+        snapshot = self._library.motion_tick(self._robot, dt, imu.roll, imu.pitch, *imu.gyro)
         return Snapshot.from_buffer_copy(snapshot.contents)

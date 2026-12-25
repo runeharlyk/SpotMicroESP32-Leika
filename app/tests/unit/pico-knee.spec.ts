@@ -9,7 +9,7 @@ import { calibrationJointValues, stanceJointValues } from '../../src/lib/robot-p
 import { jointTargets } from '../../src/lib/simulation/controllers'
 import { JOINT_MAPS } from '../../src/lib/simulation/robots'
 import { kinConfig } from '../../src/lib/simulation/firmware/kin-config'
-import { DIR } from '../../src/lib/simulation/firmware/motion'
+import { DIR } from '../../src/lib/simulation/firmware/kinematics'
 import { referencePose } from '../../src/lib/calibration/leg-pose'
 import type { JointModel } from '../../src/lib/platform_shared/api'
 

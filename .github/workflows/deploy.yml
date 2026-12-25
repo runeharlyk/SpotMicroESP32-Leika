@@ -26,6 +26,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: "recursive"
 
       - uses: pnpm/action-setup@v2
         with:
@@ -42,6 +44,13 @@ jobs:
         with:
           version: "27.x"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # The simulation runs the firmware's motion code, built with Emscripten and nanopb's headers (build_motion.js).
+      - uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 7.0.5
+
+      - uses: astral-sh/setup-uv@v6
 
       - run: pnpm install
       - run: pnpm run build

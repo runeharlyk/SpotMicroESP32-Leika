@@ -24,7 +24,8 @@ const config: UserConfigExport = {
     test: {
         globals: true,
         environment: 'jsdom',
-        setupFiles: ['./tests/setup.ts']
+        setupFiles: ['./tests/setup.ts'],
+        globalSetup: ['./scripts/build_motion.js']
     }
 }
 export default defineConfig(config)

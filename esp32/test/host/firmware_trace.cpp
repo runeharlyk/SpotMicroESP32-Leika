@@ -1,7 +1,7 @@
 // Replays a fixed control script through the firmware's own motion code and prints the result as
-// JSON, so the web app's TypeScript port (app/src/lib/simulation/firmware) and the simulation's NumPy one
-// (simulation/src/robot/firmware_gait.py) can be pinned to it.
-// Run once per kinematics variant by export_firmware_traces.py, which passes the variant's name.
+// JSON, so the web app's kinematics and WebAssembly build of the motion service (app/src/lib/simulation/firmware) and
+// the simulation's NumPy port (simulation/src/robot/firmware_gait.py) can be pinned to it. Run once per kinematics
+// variant by export_firmware_traces.py, which passes the variant's name.
 #include <cmath>
 #include <cstdio>
 #include <cstring>

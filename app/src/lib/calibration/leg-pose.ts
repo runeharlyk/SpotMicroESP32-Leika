@@ -1,7 +1,7 @@
 import type { JointModel, ServoSettings } from '$lib/platform_shared/api'
 import type { KinConfig } from '$lib/simulation/firmware/kin-config'
 import { BodyState, DEG2RAD_F, inverseKinematics } from '$lib/simulation/firmware/kinematics'
-import { DIR } from '$lib/simulation/firmware/motion'
+import { DIR } from '$lib/simulation/firmware/kinematics'
 
 /** A point in legIk's frame: x towards the body's centreline, y up, z forward, in metres. */
 export type LegPoint = [number, number, number]

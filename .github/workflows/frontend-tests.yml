@@ -9,12 +9,22 @@ on:
       - "app/**"
       - "simulation/src/resources/**"
       - "animations/**"
+      # The unit tests run the firmware's motion code, compiled to WebAssembly.
+      - "esp32/src/motion.cpp"
+      - "esp32/include/**"
+      - "esp32/test/host/**"
+      - "platform_shared/**"
   pull_request:
     branches: [master]
     paths:
       - "app/**"
       - "simulation/src/resources/**"
       - "animations/**"
+      # The unit tests run the firmware's motion code, compiled to WebAssembly.
+      - "esp32/src/motion.cpp"
+      - "esp32/include/**"
+      - "esp32/test/host/**"
+      - "platform_shared/**"
 
 permissions:
   contents: read
@@ -28,6 +38,9 @@ jobs:
         working-directory: ./app
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: "recursive"
+
       - uses: pnpm/action-setup@v2
         with:
           version: 9
@@ -44,6 +57,13 @@ jobs:
         with:
           version: "27.x"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # The simulation runs the firmware's motion code, built with Emscripten and nanopb's headers (build_motion.js).
+      - uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 7.0.5
+
+      - uses: astral-sh/setup-uv@v6
 
       - name: Install dependencies
         run: pnpm install

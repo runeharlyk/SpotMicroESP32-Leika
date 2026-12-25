@@ -16,3 +16,7 @@ vite.config.ts.timestamp-*
 /static/sim_yertle.xml
 /static/sim_yertle_meshes.zip
 /static/URDF.zip
+# The firmware's motion code, built by `pnpm motion`
+/src/lib/simulation/firmware/motion_wasm.mjs
+/src/lib/simulation/firmware/motion_wasm.hash
+/src/lib/simulation/firmware/.motion-*

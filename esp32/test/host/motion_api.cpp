@@ -1,6 +1,7 @@
 // The firmware's motion code behind a C interface, for the simulated robots: the Python simulation loads it as a native
-// library (simulation/src/robot/firmware_motion.py). Each handle is one robot with a clock of its own, stepped by its
-// caller; every other call takes effect on the next step, as a message to the robot does.
+// library (simulation/src/robot/firmware_motion.py) and the web app as WebAssembly (app/scripts/build_motion.js). Each
+// handle is one robot with a clock of its own, stepped by its caller; every other call takes effect on the next step,
+// as a message to the robot does.
 //
 // The stubbed esp_timer is one clock for the program, so calls must not overlap, for different robots either.
 #include <cmath>
@@ -27,6 +28,8 @@ struct MotionSnapshot {
     int32_t clipState;
     float clipTime;
     uint32_t clipClamped;
+    float omega, phi, psi, xm, ym, zm; // the body, deg and m, and its feet, as kinematics.h has them
+    float feet[4][3];
 };
 
 /** Dead reckoning since the last reset or deactivation: metres and radians. */
@@ -118,11 +121,11 @@ EXPORTED const MotionOdometry *motion_odometry(Robot *robot) {
 EXPORTED void motion_reset_odometry(Robot *robot) { robot->motion.resetOdometry(); }
 
 /**
- * One control tick `dt` seconds after the last, with the IMU's REP-103 roll, pitch and yaw (rad) and the gyro's rates
+ * One control tick `dt` seconds after the last, with the IMU's REP-103 roll and pitch (rad) and the gyro's rates
  * (rad/s) over the time since. A tick of 0 s only takes what was sent.
  */
-EXPORTED const MotionSnapshot *motion_tick(Robot *robot, float dt, float roll, float pitch, float yaw, float gyroX,
-                                           float gyroY, float gyroZ) {
+EXPORTED const MotionSnapshot *motion_tick(Robot *robot, float dt, float roll, float pitch, float gyroX, float gyroY,
+                                           float gyroZ) {
     robot->nowUs += std::llround(dt * 1e6);
     fake_timer::nowUs = robot->nowUs;
     robot->gyroYaw = std::remainder(robot->gyroYaw + gyroZ * dt, 2.0f * static_cast<float>(M_PI));
@@ -131,7 +134,7 @@ EXPORTED const MotionSnapshot *motion_tick(Robot *robot, float dt, float roll, f
     imu.t_us = robot->nowUs;
     imu.gyro = {gyroX, gyroY, gyroZ};
     imu.gyroYaw = robot->gyroYaw;
-    imu.rpy = {roll, pitch, yaw};
+    imu.rpy = {roll, pitch, 0};
     imu.gravity = {std::sin(pitch), -std::cos(pitch) * std::sin(roll), -std::cos(pitch) * std::cos(roll)};
     imu.valid = ImuValid::GYRO | ImuValid::ORIENTATION;
 
@@ -154,5 +157,13 @@ EXPORTED const MotionSnapshot *motion_tick(Robot *robot, float dt, float roll, f
     now.clipState = static_cast<int32_t>(clip.state);
     now.clipTime = clip.t;
     now.clipClamped = clip.clampedMask;
+    const body_state_t &body = motion.bodyState();
+    now.omega = body.omega;
+    now.phi = body.phi;
+    now.psi = body.psi;
+    now.xm = body.xm;
+    now.ym = body.ym;
+    now.zm = body.zm;
+    for (int foot = 0; foot < 4; foot++) std::copy(body.feet[foot], body.feet[foot] + 3, now.feet[foot]);
     return &now;
 }

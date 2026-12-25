@@ -1,5 +1,6 @@
 import type { Variant } from '$lib/kinematics-variants'
 import { FirmwareController, TrainingController, type JointMap } from './controllers'
+import { loadMotion } from './firmware/motion'
 import type { SimController } from './robot-sim'
 
 export type RobotId = 'pico' | 'spot_micro' | 'yertle'
@@ -7,7 +8,8 @@ export type RobotId = 'pico' | 'spot_micro' | 'yertle'
 export interface ControllerDefinition {
     id: 'firmware' | 'training'
     label: string
-    create(): SimController
+    /** Rejects when its code cannot be loaded. */
+    create(): Promise<SimController>
 }
 
 export interface RobotDefinition {
@@ -59,6 +61,9 @@ export const JOINT_MAPS: Record<Variant, JointMap> = {
     SPOTMICRO_YERTLE: YERTLE_JOINTS
 }
 
+const firmware = (variant: Variant, joints: JointMap) => async () =>
+    new FirmwareController(await loadMotion(), variant, joints)
+
 export const ROBOTS: RobotDefinition[] = [
     {
         id: 'pico',
@@ -71,12 +76,12 @@ export const ROBOTS: RobotDefinition[] = [
             {
                 id: 'firmware',
                 label: 'Firmware (MINI)',
-                create: () => new FirmwareController('SPOTMICRO_ESP32_MINI', PICO_JOINTS)
+                create: firmware('SPOTMICRO_ESP32_MINI', PICO_JOINTS)
             },
             {
                 id: 'training',
                 label: 'Training (Python)',
-                create: () => new TrainingController()
+                create: async () => new TrainingController()
             }
         ]
     },
@@ -91,7 +96,7 @@ export const ROBOTS: RobotDefinition[] = [
             {
                 id: 'firmware',
                 label: 'Firmware',
-                create: () => new FirmwareController('SPOTMICRO_ESP32', SPOT_MICRO_JOINTS)
+                create: firmware('SPOTMICRO_ESP32', SPOT_MICRO_JOINTS)
             }
         ]
     },
@@ -106,7 +111,7 @@ export const ROBOTS: RobotDefinition[] = [
             {
                 id: 'firmware',
                 label: 'Firmware',
-                create: () => new FirmwareController('SPOTMICRO_YERTLE', YERTLE_JOINTS)
+                create: firmware('SPOTMICRO_YERTLE', YERTLE_JOINTS)
             }
         ]
     }

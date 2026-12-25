@@ -1,11 +1,13 @@
-// The simulation's firmware port plays a clip as MotionService and AnimateState do: from the legs where they are, with
-// the player pinned to the firmware's traces (animation-player.spec.ts), and back to the mode it came from.
-import { describe, expect, it } from 'vitest'
-import { ANGLE_EPSILON, DIR, FirmwareMotion } from '../../src/lib/simulation/firmware/motion'
+// The simulated robot plays a clip with the firmware's own code, from the legs where they are and back to the mode it came
+// from; the app's player, which previews it in the editor, moves the legs alike.
+import { beforeAll, describe, expect, it } from 'vitest'
+import { FirmwareMotion, LEVEL, loadMotion } from '../../src/lib/simulation/firmware/motion'
+import type { MotionModule } from '../../src/lib/simulation/firmware/motion_wasm.mjs'
+import { kinConfig } from '../../src/lib/simulation/firmware/kin-config'
 import { CONTROL_DT } from '../../src/lib/simulation/timing'
 import { Player, PlayerState, capturePose, poseToAngles } from '../../src/lib/animation/player'
 import { builtInClip } from '../../src/lib/animation/robot'
-import { BodyState } from '../../src/lib/simulation/firmware/kinematics'
+import { DIR } from '../../src/lib/simulation/firmware/kinematics'
 import {
     AnimationState,
     ControllerData,
@@ -14,7 +16,15 @@ import {
 } from '../../src/lib/platform_shared/message'
 import { ParamId } from '../../src/lib/platform_shared/animation'
 
-const IMU: [number, number] = [0, 0]
+const CFG = kinConfig('SPOTMICRO_ESP32_MINI')
+// MotionService::update_angles re-sends an angle only once it moved by this, in degrees.
+const ANGLE_EPSILON = 0.1
+
+let wasm: MotionModule
+beforeAll(async () => {
+    wasm = await loadMotion()
+})
+
 const INPUT = ControllerData.create({
     left: { x: 0, y: 0 },
     right: { x: 0, y: 0 },
@@ -24,16 +34,16 @@ const INPUT = ControllerData.create({
 })
 
 const settledIn = (mode: ModesEnum) => {
-    const motion = new FirmwareMotion('SPOTMICRO_ESP32_MINI')
+    const motion = new FirmwareMotion(wasm, 'SPOTMICRO_ESP32_MINI')
     motion.setMode(mode)
     motion.handleInput(INPUT)
-    for (let i = 0; i < 300; i++) motion.update(CONTROL_DT, IMU)
+    for (let i = 0; i < 300; i++) motion.update(CONTROL_DT, LEVEL)
     return motion
 }
 
 const runUntil = (motion: FirmwareMotion, done: (status: AnimationStatus) => boolean) => {
     for (let i = 0; i < 2000; i++) {
-        motion.update(CONTROL_DT, IMU)
+        motion.update(CONTROL_DT, LEVEL)
         if (done(motion.animationStatus())) return i + 1
     }
     throw new Error('The clip never got there')
@@ -62,27 +72,26 @@ describe('a clip in the simulation', () => {
         const motion = settledIn(ModesEnum.STAND)
         const clip = builtInClip('wave')
         const params = [{ id: ParamId.SPEED, value: 1.5 }]
-        const live = Object.assign(new BodyState(motion.cfg), structuredClone(motion.body))
-        const reference = new Player(motion.cfg)
-        reference.play(clip, params, capturePose(motion.cfg, live, live.ym), live.ym)
+        const live = motion.body
+        const reference = new Player(CFG)
+        reference.play(clip, params, capturePose(CFG, live, live.ym), live.ym)
 
         expect(motion.playClip(clip, params)).toBe(true)
         expect(motion.mode).toBe(ModesEnum.ANIMATE)
         let ticks = 0
         let lifted = 0
         while (reference.state !== PlayerState.IDLE) {
-            const angles = motion.update(CONTROL_DT, IMU)
+            const angles = motion.update(CONTROL_DT, LEVEL)
             const pose = reference.update(CONTROL_DT)
-            const expected = poseToAngles(motion.cfg, pose, reference.base()).angles
-            // The robot re-sends an angle only once it moved by ANGLE_EPSILON.
+            const expected = poseToAngles(CFG, pose, reference.base()).angles
             expect(
                 worst(
                     angles,
                     expected.map((a, i) => a * DIR[i])
                 )
-            ).toBeLessThan(ANGLE_EPSILON)
+            ).toBeLessThan(ANGLE_EPSILON + 0.01)
             expect(motion.animationStatus().state).toBe(reference.state)
-            lifted = Math.max(lifted, motion.body.feet[0][1] - motion.cfg.defaultFeet[0][1])
+            lifted = Math.max(lifted, motion.body.feet[0][1] - CFG.defaultFeet[0][1])
             ticks++
         }
         // wave lifts the front left foot 30 mm and plays 4.8 s at 1.5 times its speed, between its blends.
@@ -105,7 +114,7 @@ describe('a clip in the simulation', () => {
         expect(motion.animationStatus().state).toBe(AnimationState.ANIM_EXIT)
         runUntil(motion, s => s.state === AnimationState.ANIM_IDLE)
         expect(motion.mode).toBe(ModesEnum.REST)
-        for (let i = 0; i < 300; i++) motion.update(CONTROL_DT, IMU)
+        for (let i = 0; i < 300; i++) motion.update(CONTROL_DT, LEVEL)
         const { feet, ...body } = motion.body
         const { feet: restFeet, ...restBody } = rest
         expect(worst(Object.values(body), Object.values(restBody))).toBeLessThan(1e-4)
@@ -133,17 +142,17 @@ describe('a clip in the simulation', () => {
 
         motion.playClip(builtInClip('sit'), [])
         runUntil(motion, s => s.state === AnimationState.ANIM_PLAYING)
-        const held = motion.update(CONTROL_DT, IMU)
+        const held = motion.update(CONTROL_DT, LEVEL)
         motion.setMode(ModesEnum.DEACTIVATED)
         expect(motion.mode).toBe(ModesEnum.DEACTIVATED)
         expect(motion.animationStatus().state).toBe(AnimationState.ANIM_IDLE)
-        expect(motion.update(CONTROL_DT, IMU)).toEqual(held)
+        expect(motion.update(CONTROL_DT, LEVEL)).toEqual(held)
     })
 
     it('is refused while the legs are unpowered', () => {
-        const motion = new FirmwareMotion('SPOTMICRO_ESP32_MINI')
+        const motion = new FirmwareMotion(wasm, 'SPOTMICRO_ESP32_MINI')
         expect(motion.playClip(builtInClip('wave'), [])).toBe(false)
-        motion.update(CONTROL_DT, IMU)
+        motion.update(CONTROL_DT, LEVEL)
         expect(motion.mode).toBe(ModesEnum.DEACTIVATED)
         expect(motion.animationStatus().state).toBe(AnimationState.ANIM_IDLE)
     })

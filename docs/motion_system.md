@@ -59,7 +59,7 @@ A straight stick walks an arc, as slip and the body's rocking turn the robot whe
 While the input's `hold_heading` is set ("Hold heading" in the controller's Adjustments), a walk whose turn stick is centred keeps its heading (`heading_hold.h`).
 The heading is taken 0.28 s after the turn stick centres, once the turn it left has eased out; from then on the walk turns against what the fused odometry says the body has turned since, 2 of the turn stick per radian, at most 0.3 and never more than the walk stick's length, outside a deadband of 1 degree.
 A turn, a stop or another mode lets the heading go, and the next walk takes its own.
-A goal move holds its own heading, WALK_NN takes the sticks as they are, and the simulations have no hold.
+A goal move holds its own heading, WALK_NN takes the sticks as they are, and so does the app's simulation under the training controller.
 On the host, over 10 s on a floor that turns the Pico by 0.05 rad/s, it ends 0.2 degrees off instead of 28.6; it has not walked on the robot yet.
 
 ### Dead-man stop
