@@ -255,7 +255,8 @@ class WalkState : public MotionState {
      * stepped ahead every STOP_PREDICTION_DT_S, and the odometry's fit of the feet on the floor gives the body's
      * motion. A planted foot slides home with the stroke as it eases out, and carries the body back with it; one that
      * lifts before the walk stands steps on. The stroke keeps within the length the legs' reach allows it now, as
-     * boundToReach() keeps one that eases out the way it points; the body's own shift, the crawl's sway, is left out.
+     * boundToReach() keeps one that eases out the way it points. The crawl's sway, which a stop leaves the body in, is
+     * taken as back at the centre, where STAND brings it.
      */
     BodyStep stopStep(const body_state_t &body) const {
         GaitDampers dampers = gait_dampers;
@@ -295,6 +296,8 @@ class WalkState : public MotionState {
                 phase = std::fmod(phase + dt * std::max(gait.step_velocity, 0.5f) * speed_factor, 1.0f);
             odometry.update(feet, planted());
         }
+        feet.xm = feet.zm = 0;
+        odometry.update(feet, planted());
         const OdometryEstimate &rest = odometry.estimate();
         return {rest.x, rest.y, rest.yaw};
     }

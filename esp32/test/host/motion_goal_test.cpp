@@ -127,6 +127,23 @@ static void aGoalWalksTheOdometryToItsTarget() {
     }
 }
 
+// A crawl stops with its body off the centre of its feet, by up to 3 cm, and STAND brings it back: the goal counts on
+// that, where it used to judge the leaning body and walk pass after pass until it timed out.
+static void aCrawlingGoalLandsOnItsTargetToo() {
+    for (const Goal &target : {Goal {0.8f, 0, 0, 1}, Goal {0.1f, 0, 0, 0.5f}, Goal {0, 0.2f, 0, 1}}) {
+        MotionService motion;
+        standingPico(motion);
+        motion.inbox.postGait(socket_message_WalkGaits_CRAWL);
+        motion.inbox.postGoal(target);
+        tick(motion);
+        CHECK(runGoal(motion, 60) == GoalState::REACHED);
+        CHECK(motion.walkedGait() == socket_message_WalkGaits_CRAWL);
+        tick(motion, 2 * TICKS_PER_S);
+        CHECK_NEAR(motion.odometry().x, target.forward, SETTLED_M);
+        CHECK_NEAR(motion.odometry().y, target.sideways, SETTLED_M);
+    }
+}
+
 // The goal brings the app's defaults, rather than a body at its lowest that cannot lift a foot.
 static void aRobotNoAppHasDrivenStillWalks() {
     MotionService motion;
@@ -437,6 +454,7 @@ int main() {
     aForwardGestureStepsOnceAndIgnoresAnotherMeanwhile();
     aClockwiseGestureTurnsAFullCircle();
     aGoalWalksTheOdometryToItsTarget();
+    aCrawlingGoalLandsOnItsTargetToo();
     aRobotNoAppHasDrivenStillWalks();
     aStickOffCentreTakesOverAndACentredOneDoesNot();
     aCancelAModeOrAGaitEndsIt();
