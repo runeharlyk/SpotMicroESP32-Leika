@@ -223,7 +223,7 @@ The estimate is x and y in metres, yaw in radians counter-clockwise and the dist
 It starts afresh on deactivation and on an `odometry_request` with `reset`; telemetry carries it in every `TickSample`.
 
 The heading fuses the feet's yaw rate with the gyro's z rate (`FusedOdometry`).
-The feet's yaw has no drift, but misses what the gait does not command: the trot rocks the body in yaw, and in MuJoCo a turn comes up 9 % short by the feet.
+The feet's yaw has no drift, but misses what the gait does not command: the trot rocks the body in yaw, and in MuJoCo a turn comes up 3 % short by the feet.
 The gyro has only white noise and the bias the boot calibration left.
 While the feet keep still, a scalar Kalman filter learns that bias from the difference of the two rates (a zero angular rate update); walking, it leaves the bias alone, since the difference then also holds the feet's undercount.
 It also leaves it alone while the body's pose moves (the stand's twist and shift) and for a while after: a slow twist turns the feet by less than the still threshold, but the servos follow it late, and the gyro would read their lag as bias.
@@ -245,11 +245,11 @@ Without a fresh gyro reading (none, one older than 50 ms, or one more than 50 ms
 | Still below            | 0.01 rad/s of feet motion                                                | chosen: well under the 0.08 rad/s a walk shows                                                                                 |
 | Pose still below       | 0.0012 rad/s of twist, or of shift at 2 rad/s per m/s, fading over 0.2 s | chosen: what the gyro resolves                                                                                                 |
 
-In MuJoCo, with the gyro biased by 0.05 rad/s and given the measured noise after 2 s standing, the fused heading ends within 0.5 degrees of the base over 4 s turns of about 100 degrees each way and 8 s arcs of 124 and 248 degrees, where the feet's falls 6 to 22 degrees short.
+In MuJoCo, with the gyro biased by 0.05 rad/s and given the measured noise after 2 s standing, the fused heading ends within half a degree of the base over an 8 s arc of 115 degrees, where the feet's falls 2 degrees short (`simulation/tests/test_odometry.py`).
 The compass stays out until it is calibrated, and so does the accelerometer: at a walk the body barely accelerates on average, and a degree of tilt error alone reads as 0.17 m/s^2, so a stall would not stand out.
 
 The estimate knows only what the gait commanded.
-On the real robot the servo smoothing, the error in the PWM per degree and servos near stall shorten the steps, so it runs ahead of the robot; in the MuJoCo simulation the swing's start and end push the body on and it falls 7 to 10 % short.
+On the real robot the servo smoothing, the error in the PWM per degree and servos near stall shorten the steps, so it runs ahead of the robot; in the MuJoCo simulation it reads 0.92 to 1.05 of the distance, by the direction walked.
 Calibrate it against a tape measure before relying on a distance.
 
 ## Goal moves

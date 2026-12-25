@@ -167,7 +167,7 @@ struct FusedEstimate : OdometryEstimate {
  *
  * The feet and the gyro each measure the yaw rate. The gyro's z rate has only white noise and a residual bias left by
  * the boot calibration; the feet's has no bias, but misses what the gait does not command: the trot rocks the body in
- * yaw, and slip makes a turn come up short (by 9 % in MuJoCo). While the feet and the body's pose keep still, a scalar
+ * yaw, and slip makes a turn come up short (by 3 % in MuJoCo). While the feet and the body's pose keep still, a scalar
  * Kalman filter estimates the bias from the difference of the two rates (a zero angular rate update); the heading
  * integrates the two rates weighted by their variances, the gyro's while walking and mostly the feet's while standing.
  * The position integrates the feet's displacement in the fused heading.

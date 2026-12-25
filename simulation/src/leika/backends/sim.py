@@ -1,9 +1,8 @@
-"""The MuJoCo spot_pico simulation behind the backend interface: the ported firmware gait, odometry and goal controller,
-stepped at the control rate.
+"""The MuJoCo spot_pico simulation behind the backend interface, moved by the MINI firmware's own motion service
+(src/robot/firmware_motion.py) stepped at the control rate, its joint angles through the fitted joint map.
 
-A goal move runs the firmware's controller on the firmware's odometry, as the robot does, rather than the host-side
-motions: so it lands where the robot would, by its odometry, whose distances fall 7 to 10 % short of MuJoCo's base
-and whose heading, fused with MuJoCo's gyro, turns within 1 % of it.
+A goal move so lands where the robot would, by its odometry, whose distances come within 8 % of MuJoCo's base and whose
+heading, fused with MuJoCo's gyro, turns within 1 % of it.
 
 Its telemetry is a TickSample at the end of every tick, on the simulation's clock, holding what state(), servo_output()
 and odometry() report then: no compute, servo write or command times, no command and no magnetometer.
@@ -19,23 +18,18 @@ import mujoco
 import numpy as np
 
 from ...proto import api_pb2, message_pb2 as pb
-from ...robot.firmware_gait import (DEFAULT_FEET, FIRMWARE_FEET, STAND_HEIGHT, TROT, VARIANT, BodyState, GaitController,
-                                    GaitState, gait_action, set_mode)
-from ...robot.stand_compensation import MODEL_TO_REP, StandCompensation, apply_firmware_attitude, imu_roll_pitch
-from ...robot.firmware_goal import Goal, GoalController, GoalState
-from ...robot.firmware_odometry import BodyStep, FusedOdometry, KinematicOdometry
+from ...robot.firmware_motion import FirmwareMotion, ImuReading
+from ...robot.stand_compensation import MODEL_TO_REP, imu_roll_pitch
 from ...sim.mj_runtime import CONTROL_DT, SpotPicoSim
-from ...sim.recording import from_model_joints, to_model_joints
+from ...sim.recording import to_model_joints
 from .. import speed_model
 from ..joint_scale import JOINT_DIRECTION, PWM_MAX, PWM_MIN, ServoSetup
 from ..constants import Gait, Mode
 from .base import ZERO, Calibration, GoalCancelled, Odometry, RobotError, RobotState, RobotTimeout, Velocity
 
+VARIANT = "SPOTMICRO_ESP32_MINI"
+STAND_HEIGHT = 0.7  # RealBackend's, until set_height gives another
 NO_STICKS = speed_model.Sticks(0.0, 0.0, 0.0)
-# The frame odometry.h takes the feet in: forward, up, left.
-MODEL_TO_FIRMWARE = np.array([[0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])
-# The firmware's odometry sees its own feet: each foot's offset from its home, about the firmware's home.
-TO_FIRMWARE_FEET = np.column_stack([FIRMWARE_FEET, DEFAULT_FEET[:, 2]]) - DEFAULT_FEET
 # The MINI's joint model (joint_model.h) at the factory centre PWM, each joint on its own channel: the PWM the simulated
 # firmware writes, through the fitted joint map (src/sim/recording.py) between its angles and the model's joints.
 PICO_SERVOS = ServoSetup(center_pwm=(306.0,) * 12, channels=tuple(range(12)),
@@ -66,17 +60,14 @@ class SimBackend:
         self._output_angles = np.zeros(12)  # degrees, servo space, as the firmware's telemetry reports them
         self._output_pwm = np.zeros(12)
         self._held_pwm = None  # while a raw PWM holds the servos, as ServoController's PWM state
-        self._gait = GaitState()
-        set_mode(self._gait, TROT)
-        self._controller = GaitController(supply_volts)
-        self._body = BodyState()
-        self._levelling = StandCompensation()
-        self._odometry = FusedOdometry()
-        self._gyro_rate = 0.0
-        self._goal = GoalController()
-        self._mode = Mode.REST
-        self._top = speed_model.max_velocity(VARIANT, Gait.TROT, STAND_HEIGHT, supply_volts)
+        self._gait = Gait.TROT
+        self._height = STAND_HEIGHT
         self._sticks = NO_STICKS
+        self._gyro = np.zeros(3)  # rad/s, REP-103, over the last control tick
+        self._motion = FirmwareMotion(VARIANT)
+        self._motion.use_servo_speed(speed_model.servo_speed_limit(supply_volts))
+        self._motion.set_mode(Mode.REST)
+        self._take_requests()
         self._t = 0.0
         self._ticks = 0
         self._telemetry: Callable[[bytes, int], None] | None = None
@@ -87,7 +78,7 @@ class SimBackend:
         self._thread = None
 
     def connect(self) -> None:
-        self.sim.reset_to_stand()
+        self.sim.reset_to_joints(to_model_joints(np.radians(self._now.angles)))
         if self.realtime:
             self._running = True
             self._thread = threading.Thread(target=self._run, daemon=True)
@@ -104,102 +95,78 @@ class SimBackend:
             self._step()
             time.sleep(max(0.0, CONTROL_DT - (time.monotonic() - start)))
 
-    # One control tick: the gait follows the velocity while walking, as the firmware's does, and holds still otherwise;
-    # in STAND the body levels itself against the IMU's tilt, as the firmware's stand state does.
     def _step(self) -> None:
         with self._lock:
-            walking = self._mode is Mode.WALK
-            gait_action(self._sticks if walking else NO_STICKS, self._gait)
-            if not walking:
-                # The firmware's walk state is not running, so no stroke eases out; a raised foot lands along its swing.
-                self._gait.step_x = self._gait.step_z = self._gait.step_angle = 0.0
-                self._gait.smoothing = np.zeros(3)
-            self._controller.step(self._gait, CONTROL_DT)
-            self._controller.generate_feet(self._gait, self._body)
-            roll, pitch = imu_roll_pitch(self.sim.base_quat())
-            omega, psi = self._levelling.step(roll, pitch, CONTROL_DT, self._mode is Mode.STAND)
-            apply_firmware_attitude(self._body, omega, psi)
-            step = self._odometry.update((self._body.feet + TO_FIRMWARE_FEET) @ MODEL_TO_FIRMWARE.T,
-                                         self._controller.stance(self._gait), gyro_rate=self._gyro_rate, dt=CONTROL_DT)
-            if self._goal.running:
-                self._drive_goal(step, CONTROL_DT)
-            self.sim.set_joint_targets(self._servo_targets(self.sim.body_targets_from_feet(self._body)))
-            self._gyro_rate = self._step_physics()
+            self._tick_motion(CONTROL_DT)
+            self.sim.set_joint_targets(self._joint_targets())
+            self._gyro = self._step_physics()
             self._ticks += 1
             self._t = self._ticks * CONTROL_DT
             if self._telemetry is not None:
                 self._send_tick()
 
-    # Steps the physics through one control tick and returns the gyro's mean yaw rate over it, as the firmware takes it
-    # (odometry.h GyroYawRate): the sensor task integrates every read, which the physics steps' samples stand for here.
-    # MuJoCo's gyro has no bias.
-    def _step_physics(self) -> float:
+    def _tick_motion(self, dt: float) -> None:
+        self._motion.input(lx=self._sticks.lx, ly=self._sticks.ly, rx=self._sticks.rx, height=self._height,
+                           speed=speed_model.SPEED, step_height=speed_model.STEP_HEIGHT)
+        roll, pitch = imu_roll_pitch(self.sim.base_quat())
+        self._now = self._motion.tick(dt, ImuReading(roll, pitch, gyro=tuple(self._gyro)))
+
+    # A request holds from here on rather than from the next tick, which a script stepping the simulation itself has
+    # not taken yet when it reads the mode back.
+    def _take_requests(self) -> None:
+        self._tick_motion(0.0)
+
+    # Steps the physics through one control tick and returns the gyro's mean rates over it, as the firmware takes the
+    # yaw's (odometry.h GyroYawRate): the sensor task integrates every read, which the physics steps' samples stand for
+    # here. MuJoCo's gyro has no bias.
+    def _step_physics(self) -> np.ndarray:
         rates = []
         for _ in range(self.sim.frame_skip):
             self.sim.step_physics(1)
-            rates.append(float((MODEL_TO_REP @ self.sim.gyro())[2]))
-        return float(np.mean(rates))
+            rates.append(MODEL_TO_REP @ self.sim.gyro())
+        return np.mean(rates, axis=0)
 
     # As ServoController: the motion's angles become PWMs, which a raw PWM replaces until a mode applies again; the
     # telemetry's angles and PWMs stay those of the last write the motion made.
-    def _servo_targets(self, targets: np.ndarray) -> np.ndarray:
+    def _joint_targets(self) -> np.ndarray:
         if self._held_pwm is not None:
             return self._joints_at(self._held_pwm)
-        self._output_angles = np.degrees(from_model_joints(targets))
+        self._output_angles = np.array(self._now.angles, dtype=float)
         self._output_pwm = self.servos.pwm(self._output_angles)
-        return targets if self._servo_scale is None else self._joints_at(self._output_pwm)
+        if self._servo_scale is None:
+            return to_model_joints(np.radians(self._output_angles))
+        return self._joints_at(self._output_pwm)
 
     def _joints_at(self, pwm: np.ndarray) -> np.ndarray:
         scale = self._servo_scale or self.servos.pwm_per_degree
         return to_model_joints(np.radians(self.servos.servo_angles(pwm, scale)))
 
-    # As the firmware's MotionService: the goal's sticks for the next tick, from where the walk's stop would leave the
-    # body, and once reached, STAND with them centred.
-    def _drive_goal(self, step: BodyStep, dt: float) -> None:
-        sticks = self._goal.update(step, self._stop_step(), self._controller.stands_still(self._gait), dt)
-        self._sticks = speed_model.Sticks(-sticks.left, sticks.forward, sticks.turn)
-        if self._goal.state is GoalState.REACHED:
-            self._mode = Mode.STAND
-
-    # WalkState::stopStep: the firmware's odometry over the feet the walk's stop would leave on the floor.
-    def _stop_step(self) -> BodyStep:
-        odometry = KinematicOdometry()
-        for feet, stance in self._controller.stop_feet(self._gait):
-            odometry.update((feet + TO_FIRMWARE_FEET) @ MODEL_TO_FIRMWARE.T, stance)
-        rest = odometry.estimate
-        return BodyStep(rest.x, rest.y, rest.yaw)
-
-    def _cancel_goal(self) -> None:
-        if self._goal.running:
-            self._goal.cancel()
-            self._sticks = NO_STICKS
-
     def supports_goals(self) -> bool:
         return True
 
     def goal_move(self, forward: float, sideways: float, turn_deg: float, speed: float) -> None:
-        goal = Goal(forward, sideways, math.radians(turn_deg), speed)
-        if not goal.valid():
-            raise ValueError(f"a goal takes one target at a speed up to 1, not {goal}")
         with self._lock:
             if self._mode not in (Mode.STAND, Mode.WALK):
                 raise RobotError(f"the robot is {self._mode.name}: a goal starts from STAND or WALK")
-            # As MotionService::goalMove, at the speeds a full stick commands (WalkState::stanceRate).
-            linear, angular = speed_model.per_stick(VARIANT, Gait.TROT)
-            self._goal = GoalController()
-            self._goal.start(goal, linear, angular)
-            self._mode = Mode.WALK
-            self._drive_goal(BodyStep(), 0.0)
+            self._motion.goal(forward, sideways, math.radians(turn_deg), speed)
+            self._sticks = NO_STICKS
+            self._take_requests()
         try:
-            while self._goal.running:
+            while self._now.goal_state == pb.GOAL_RUNNING:
                 self.sleep(CONTROL_DT)
         finally:
             with self._lock:
-                self._cancel_goal()  # an exception, Ctrl-C included, leaves no goal walking
-        if self._goal.state is GoalState.TIMED_OUT:
-            raise RobotTimeout(f"the goal came {self._goal.progress:.3f} of {goal} in {self._goal.timeout:.1f} s")
-        if self._goal.state is GoalState.CANCELLED:
+                self._motion.cancel_goal()  # an exception, Ctrl-C included, leaves no goal walking
+                self._take_requests()
+        if self._now.goal_state == pb.GOAL_TIMED_OUT:
+            raise RobotTimeout(f"the goal came {self._now.goal_progress:.3f} of {forward} m, {sideways} m, {turn_deg} deg "
+                               f"in {self._now.goal_timeout:.1f} s")
+        if self._now.goal_state == pb.GOAL_CANCELLED:
             raise GoalCancelled("the goal was cancelled")
+
+    @property
+    def _mode(self) -> Mode:
+        return Mode(self._now.mode)
 
     def now(self) -> float:
         return self._t
@@ -213,39 +180,31 @@ class SimBackend:
 
     def set_mode(self, mode: Mode) -> None:
         with self._lock:
-            self._cancel_goal()
-            if mode is not self._mode or self._held_pwm is not None:
-                self._levelling.reset()
             self._held_pwm = None
-            self._mode = mode
-            if mode is Mode.DEACTIVATED:
-                self._odometry = FusedOdometry()
+            self._motion.set_mode(mode)
+            self._take_requests()
 
-    # The port has the trot only: it lacks the crawl's body shift over the stance feet (WalkState::updateBodyPosition).
     def set_gait(self, gait: Gait) -> None:
-        if gait is not Gait.TROT:
-            raise RobotError(f"the simulation models the trot only, not {gait.name}")
+        if gait is Gait.AUTO:
+            raise RobotError("AUTO picks the gait from the sticks, so the speed model cannot choose sticks for a velocity")
         with self._lock:
-            self._cancel_goal()
-            set_mode(self._gait, TROT)
+            self._gait = gait
+            self._motion.set_gait(gait)
+            self._take_requests()
 
     def set_height(self, height: float) -> None:
-        """The simulated gait stands at the one height the client defaults to (firmware_gait.STAND_HEIGHT)."""
+        with self._lock:
+            self._height = height
 
     def max_velocity(self) -> Velocity:
-        return self._top
+        return speed_model.max_velocity(VARIANT, self._gait, self._height, self._supply_volts)
 
     def set_velocity(self, velocity: Velocity) -> Velocity:
         top = self.max_velocity()
         clamp = lambda value, limit: max(-limit, min(limit, value))
         commanded = Velocity(clamp(velocity.vx, top.vx), clamp(velocity.vy, top.vy), clamp(velocity.yaw_rate, top.yaw_rate))
-        sticks = speed_model.sticks_for(VARIANT, Gait.TROT, commanded, STAND_HEIGHT, self._supply_volts)
+        sticks = speed_model.sticks_for(VARIANT, self._gait, commanded, self._height, self._supply_volts)
         with self._lock:
-            # As the app's sticks: centred ones leave a goal its own, any other takes over.
-            if self._goal.running:
-                if commanded == ZERO:
-                    return commanded
-                self._goal.cancel()
             self._sticks = sticks
         return commanded
 
@@ -302,14 +261,14 @@ class SimBackend:
 
     def _send_tick(self) -> None:
         state = self._state()
-        estimate = self._odometry.estimate
+        estimate = self._motion.odometry
         t_us = round(self._t * 1e6)
         tick = self._batch.ticks.add(
             seq=self._ticks, t_us=t_us, period_us=TICK_US, angles=np.radians(self._output_angles),
             targets=np.radians(self._output_angles), pwm=self._output_pwm.astype(int), mode=self._mode.value,
-            gait=Gait.TROT.value, walked=Gait.TROT.value,
+            gait=self._now.gait, walked=self._now.walked_gait,
             odometry=pb.OdometryData(x=estimate.x, y=estimate.y, yaw=estimate.yaw, distance=estimate.distance,
-                                     kinematic_yaw=self._odometry.kinematic_yaw))
+                                     kinematic_yaw=estimate.kinematic_yaw))
         tick.imu.t_us = t_us
         tick.imu.valid = IMU_VALID
         tick.imu.accel[:] = state.accel
@@ -353,10 +312,10 @@ class SimBackend:
     def reset_odometry(self) -> Odometry:
         with self._lock:
             reached = self._reported()
-            self._odometry.reset()
+            self._motion.reset_odometry()
             return reached
 
     def _reported(self) -> Odometry:
-        e = self._odometry.estimate
+        e = self._motion.odometry
         return Odometry(x=e.x, y=e.y, yaw=math.degrees(e.yaw), distance=e.distance,
-                        kinematic_yaw=math.degrees(self._odometry.kinematic_yaw))
+                        kinematic_yaw=math.degrees(e.kinematic_yaw))

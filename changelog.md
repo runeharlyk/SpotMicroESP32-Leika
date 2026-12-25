@@ -75,6 +75,7 @@ All notable changes to this project will be documented in this file.
 - Switches limp servos on one after another over 1.3 s, the hips first and the knees last, with the legs waiting in the rest pose, instead of driving all twelve from unknown angles at once, which pulls the servo supply down; the servo page's "all servos" and a servo board that lost its power start the same way (Hexapod 087d6db)
 - Settings changed while the robot moves take effect at once and are written to flash when it stands still, since a flash write stops the control loop (Hexapod 2d9ad71)
 - Updates nanopb to upstream's November 2026 master, for its decoder fixes (Hexapod 120152a)
+- Moves the simulated robot of the Python client (`Robot("simulation")`) with the firmware's own motion code, built for the computer on first use, instead of Python copies of it: it now crawls, stands at the height asked for, rises from rest and lets go after a fall, and its joint targets match the firmware within 1 degree instead of 4; it needs a C++20 g++
 
 ### Fixed
 

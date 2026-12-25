@@ -114,6 +114,8 @@ uv run python replay_gait.py --vx 0.05   # watch the baseline firmware gait
 uv run pytest -q                         # regression tests
 ```
 
+`Robot("simulation")` and the tests build the firmware's motion code for this computer, which needs a C++20 g++ and the generated protocol headers; see [simulation/README.md](simulation/README.md).
+
 For development workflows and contribution guidelines, see [docs/6_developing.md](docs/6_developing.md) and [docs/7_contributing.md](docs/7_contributing.md).
 
 ## Hardware

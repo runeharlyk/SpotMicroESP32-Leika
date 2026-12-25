@@ -28,8 +28,13 @@ command [vx, vy, yaw]  ->  analytic_gait_action  ->  firmware gait (phase clock,
   constants (stand height at the client's 0.7, stride, 30 mm lift, 1 Hz cadence, 333 ms smoothing), driven through the
   client's velocity-to-sticks map (`src/leika/speed_model.py`), + spot_pico analytic IK (verified to 0.0 mm against MuJoCo
   forward kinematics). Each foot target goes where the firmware puts it relative to its leg, in metres.
-- `src/robot/stand_compensation.py` - port of the stand state's IMU levelling (`motion_states/state.h`), used by the
-  simulation backend in STAND; `src/sim/slope_stand.py` stands the robot on a tilted floor with it.
+  The training environment and the exported policy walk on it; the Robot API's simulation does not.
+- `src/robot/firmware_motion.py` - the firmware's own `MotionService` (`esp32/src/motion.cpp`) as a native library, which
+  moves the Robot API's simulated robot. It is built from the sources on first use and kept in `build/`; that needs a
+  C++20 g++ (`$CXX`, or `g++` on the PATH; on Windows MSYS2's UCRT64 one) and the nanopb headers
+  (`uv run python ../esp32/scripts/compile_protos.py`).
+- `src/robot/stand_compensation.py` - port of the stand state's IMU levelling (`motion_states/state.h`);
+  `src/sim/slope_stand.py` stands the robot on a tilted floor with it.
 - `src/sim/mj_runtime.py` — MuJoCo runtime wrapper (load model, IK→ctrl, IMU/contacts).
 - `src/sim/domain_rand.py` — per-episode/step domain randomization for sim-to-real.
 - `src/sim/terrain.py` - per-episode heightfield ground for `scene_terrain.xml`: random bumps, a slope or stairs.
@@ -119,13 +124,13 @@ with Robot("simulation") as robot:   # or Robot("192.168.1.39")
 - `state`, `calibrate` and `max_velocity` read from the robot.
 - The real backend reads the servo supply from the robot's servo settings when it connects, and its speed model slows the walk as the firmware does at that supply; a firmware without the setting, and the simulation, run at 6 V (`SimBackend(supply_volts=...)` takes another).
 - `odometry` reads the robot's dead reckoning since the last `reset_odometry` or deactivation (metres, yaw in degrees), and `reset_odometry` starts it afresh.
-  It counts the steps the gait commanded: the simulation covers about 7 to 11 % more than it reports (`tests/test_odometry.py`), and the real robot's servos shorten its steps, so calibrate it against a tape measure.
-  Its `yaw` fuses the gyro and turns within 1 % of the simulated base; `kinematic_yaw` is the feet's alone, 9 % short in a turn.
+  It counts the steps the gait commanded: the simulation covers within 8 % of what it reports (`tests/test_odometry.py`), and the real robot's servos shorten its steps, so calibrate it against a tape measure.
+  Its `yaw` fuses the gyro and turns within 1 % of the simulated base; `kinematic_yaw` is the feet's alone, 3 % short in a turn.
 - `goal_move` has the robot walk a distance or turn an angle itself, on its odometry, and returns once it reports the target reached (`GoalCancelled` or `RobotTimeout` otherwise); a WiFi stall shorter than 2 s cannot cut it short, and a longer one cancels it.
   `move_forward` and `move_sideways` are goal moves on a robot that takes them, and `rotate` turns by a goal and then closes the rest on the measured yaw.
   A goal turn turns from the odometry heading the goals so far meant, not the one a walk drifted to, so a square's corners do not add up the walks' drift; a velocity walk, a deactivation or a goal that did not end forgets that heading, and `reset_odometry` makes it the one the robot faces.
   Any exception before a goal is known to have ended, a lost reply and Ctrl-C included, cancels it.
-  The simulation runs the firmware's goal controller on its odometry, so it lands where the robot would by that odometry: about 5 % long on a distance by MuJoCo's base, and within the goal's 3 degrees on a turn, 1.7 past on 90 (`tests/test_goal_moves.py`).
+  The simulation runs the firmware's goal controller on its odometry, so it lands where the robot would by that odometry: 2 to 7 % long on a distance forward by MuJoCo's base, and within the goal's 3 degrees on a turn, 1 past on 90 (`tests/test_goal_moves.py`).
 - `features` is what the robot reported about itself on connecting (its variant and firmware version among them); the simulation reports the MINI on the firmware's `APP_VERSION`.
 - `servo_settings` reads the servo calibration and the variant's joint model, `servo_output` the last write's joint angles and PWMs, and `set_servo_pwm` writes one PCA9685 channel, or every joint's for -1, a raw PWM within the servos' range; the servos then leave the motion until a mode applies again (`measure_pwm_per_degree.py` runs on these).
 - `with robot.recording("run.leika"):` writes the telemetry of the block to a `.leika` file, as `record.py` does (the header, every tick, the network samples and the goal statuses), but without its reconnects; the simulation writes a tick of what `state`, `servo_output` and `odometry` report at the end of every control tick, with no compute, servo write or command times.
@@ -210,8 +215,8 @@ Reading the report:
 - Each threshold, and why it sits where it does, is a constant at the top of `sim_vs_real.py`.
   The script prints a `BREACH` line for each one exceeded and exits 1, or exits 2 when the robot cannot be driven.
 
-The simulation runs the firmware's walk with the MINI's constants, so what remains between the two is the geometry: the simulation places each foot where the firmware does relative to its leg, and the Pico's IK turns that into joint angles, where the robot's are the MINI's IK through the fitted joint map.
-Against the virtual robot the stand poses agree to 4 degrees per joint, both step at 0.98 Hz (the 1 Hz cadence slowed by the walk's joint speed cap) with the foot phases within 0.01 cycles, and the joints' motion agrees to 3 degrees RMS by script time and over a cycle.
+Both run the firmware's motion code and take its joint angles through the same fitted map, so what remains between the two is what their IMUs feed back: the simulation levels its stand against the physics' tilt, where the virtual robot's reads level.
+Against the virtual robot the stand poses agree to 1 degree per joint, both step at 0.98 Hz (the 1 Hz cadence slowed by the walk's joint speed cap) with the foot phases within 0.01 cycles, and the joints' motion agrees to 1 degree RMS by script time and over a cycle.
 The thresholds sit a margin above that and below what a single joint whose motion is reversed gives (about 15 degrees RMS or more in some segment), so the check catches a reversed joint, a change of cadence, stride or stance, a leg that steps with the wrong pair, and a trot that starts on the other pair.
 On a real robot the joint targets are computed by the same firmware as on the virtual robot, so they should read as the virtual robot does, apart from the stand's IMU compensation of a tilted body; the new information is the tilt, which the virtual robot does not model.
 
