@@ -50,6 +50,28 @@ I recommend getting an ESP32-S3 with a camera, allowing for more computation and
 
 It means a more responsive robot as it's faster at doing sensor fusion, calculating kinematics and gait planning, and networking.
 
+### How strong the servos need to be
+
+In a step, one foot carries up to half of the robot.
+In the default stand (body height 148 mm, each foot straight below its femur joint) the knee is 92 mm away from the foot, seen from above, so the knee servo has to hold half of the robot's weight times 9.2 cm.
+The table counts with the 2 kg of the [specifications](spot.md), battery included, for a robot with MG996R, and adds the extra weight of the other servos.
+
+| 12x         | Strength           | Tested or inferred                                                                                          | Robot   | Needed   | Strength / needed |
+| ----------- | ------------------ | ----------------------------------------------------------------------------------------------------------- | ------- | -------- | ----------------- |
+| MG996R      | 9.8 kg cm at 6 V   | Inferred from the MG995, which has the same data sheet: three tests, [9.8][rc1], [8.3 and 10.1][rm]          | 2.00 kg | 9.2 kg cm | 1.1               |
+| DS3218      | 17 kg cm at 6.8 V  | Tested on this servo, two copies: [15.4][rc1] and [18.7][rc4]                                               | 2.06 kg | 9.4 kg cm | 1.8               |
+| CLS6336HV   | 29.5 kg cm at 7.4 V | Inferred: the CLS6327HV of the same maker gave [83%][gg] of its listing, and the CLS6336HV is listed with [35.6][jx] | 2.10 kg | 9.6 kg cm | 3.1               |
+
+Aim for about 3 times.
+That is a rule of thumb: the sum is for standing still, a foot that is 60 mm ahead of its joint is already 112 mm away from the knee, and a hobby servo that holds more than about a third of its stall torque for long gets hot.
+The body height matters too: at the lowest one the knee is 105 mm away from the foot, at the highest 66 mm.
+
+[rc1]: https://www.rockcrawler.de/thread/44471-der-servo-test-thread-ist-den-werksangaben-zu-trauen/
+[rc4]: https://www.rockcrawler.de/thread/44471-der-servo-test-thread-ist-den-werksangaben-zu-trauen/?pageNo=4
+[rm]: https://www.robot-maker.com/forum/topic/11846-un-banc-de-test-de-couple-moteurservo/page-6
+[gg]: https://groups.google.com/g/stanford-quadrupeds/c/WUP19JcmwEQ
+[jx]: http://www.jx-servo.com/en/Product/EC/480.html
+
 ## Boards
 
 The PlatformIO environments in `platformio.ini` define which board and I2C pins the firmware is built for.
