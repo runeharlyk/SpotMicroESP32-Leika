@@ -103,7 +103,9 @@ Factory defaults such as the hostname are in `esp32/factory_settings.ini`; the v
 
 ### Simulation Only
 
-To experiment with the simulation without hardware, install [uv](https://docs.astral.sh/uv/) and run:
+The web app [simulates the robot in your browser](https://runeharlyk.github.io/SpotMicroESP32-Leika/controller), with nothing to install.
+
+To experiment with the Python simulation without hardware, install [uv](https://docs.astral.sh/uv/) and run:
 
 ```bash
 cd simulation
@@ -137,6 +139,9 @@ A crossbreed between <a href="https://grabcad.com/library/diy-quadruped-robot-1"
 A smaller and more affordable variant currently under development. Leika Mini aims to lower the entry barrier while being fully compatible with the platform.
 
 <img src="images/leika_mini.jpg" alt="Leika mini" width="500">
+
+**[Drive Leika Mini in your browser](https://runeharlyk.github.io/SpotMicroESP32-Leika/controller)**: a MuJoCo simulation that walks with the firmware's own gait.
+Move with WASD and turn with the left and right arrow keys, or use the on-screen joysticks.
 
 ## How It Works
 
