@@ -61,6 +61,15 @@ describe('the controls', () => {
         vi.restoreAllMocks()
     })
 
+    it('start the simulated robot in Walk and leave the real one deactivated', async () => {
+        vi.resetModules()
+        const fresh = await import('../../src/lib/stores/drive')
+        const { mode: robotMode } = await import('../../src/lib/stores/model-store')
+        fresh.driveSimulation(true)
+        expect(get(fresh.drivenMode)).toBe(ModesEnum.WALK)
+        expect(get(robotMode).mode).toBe(ModesEnum.DEACTIVATED)
+    })
+
     it("keep the simulation's sticks, mode and gait off the robot's command path", () => {
         driveSimulation(true)
         drive(DEFLECTED)
