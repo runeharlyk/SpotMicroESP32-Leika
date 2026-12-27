@@ -138,6 +138,8 @@ A smaller and more affordable variant currently under development. Leika Mini ai
 
 <img src="images/leika_mini.jpg" alt="Leika mini" width="500">
 
+**[Drive Leika Mini in your browser](https://abdumutalipabay0.github.io/itwalks/robots/friends/leika/)**: the MuJoCo model from `simulation/`, steered with the arrow keys.
+
 ## How It Works
 
 ### Control Flow
