@@ -62,8 +62,9 @@ The table counts with the 2 kg of the [specifications](spot.md), battery include
 | DS3218      | 17 kg cm at 6.8 V  | Tested on this servo, two copies: [15.4][rc1] and [18.7][rc4]                                               | 2.06 kg | 9.4 kg cm | 1.8               |
 | CLS6336HV   | 29.5 kg cm at 7.4 V | Inferred: the CLS6327HV of the same maker gave [83%][gg] of its listing, and the CLS6336HV is listed with [35.6][jx] | 2.10 kg | 9.6 kg cm | 3.1               |
 
-Aim for about 3 times.
-That is a rule of thumb: the sum is for standing still, a foot that is 60 mm ahead of its joint is already 112 mm away from the knee, and a hobby servo that holds more than about a third of its stall torque for long gets hot.
+The MG996R is the minimum because it can just hold the robot, but it has almost no margin left for walking.
+About 3 times is the recommendation, not the minimum.
+It is a rule of thumb: the sum is for standing still, a foot that is 60 mm ahead of its joint is already 112 mm away from the knee, and a hobby servo that holds more than about a third of its stall torque for long gets hot.
 The body height matters too: at the lowest one the knee is 105 mm away from the foot, at the highest 66 mm.
 
 [rc1]: https://www.rockcrawler.de/thread/44471-der-servo-test-thread-ist-den-werksangaben-zu-trauen/
