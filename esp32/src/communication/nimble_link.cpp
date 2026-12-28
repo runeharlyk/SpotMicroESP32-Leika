@@ -51,7 +51,8 @@ void NimbleLink::start(const std::string &name) {
 
     NimBLEService *service = server_->createService(SERVICE_UUID);
     tx_ = service->createCharacteristic(TX_UUID, NIMBLE_PROPERTY::NOTIFY);
-    NimBLECharacteristic *rx = service->createCharacteristic(RX_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+    NimBLECharacteristic *rx =
+        service->createCharacteristic(RX_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
     rx->setCallbacks(callbacks);
 
     // The 128-bit service UUID fills most of the 31-byte advertisement, so the name goes in the scan response.
@@ -68,7 +69,8 @@ void NimbleLink::start(const std::string &name) {
     advertising->start();
 
     ESP_LOGI(TAG, "Advertising as %s; Bluetooth took %u bytes of internal RAM, %u left", name.c_str(),
-             internalBefore - heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+             internalBefore - heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }
 
 // Runs on the NimBLE host task, while the decoder belongs to the link's task: writes still queued from the connection
@@ -109,8 +111,10 @@ void NimbleLink::readTask(void *self) {
     Write write;
     for (;;) {
         if (xQueueReceive(link->writes_, &write, portMAX_DELAY) != pdTRUE) continue;
-        if (write.len == 0) link->resetReceiver();
-        else link->received(write.data, write.len);
+        if (write.len == 0)
+            link->resetReceiver();
+        else
+            link->received(write.data, write.len);
     }
 }
 

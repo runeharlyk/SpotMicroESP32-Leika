@@ -20,6 +20,7 @@
 #include <gesture_control.h>
 #include <fall_detector.h>
 #include <goal_controller.h>
+#include <heading_hold.h>
 #include <odometry.h>
 #include <variant.h>
 #include <atomic>
@@ -52,15 +53,18 @@ class MotionService {
     /** Where the last update()'s time went, in esp_timer microseconds; parts it did not run are 0. */
     struct Timing {
         int64_t totalUs = 0;
-        int64_t stepUs = 0;        // the state's step, with its IMU input
+        int64_t stepUs = 0; // the state's step, with its IMU input
         int64_t odometryUs = 0;
-        int64_t goalUs = 0;        // driving a goal, its stop step included
-        int64_t kinematicsUs = 0;  // the joint angles: the inverse kinematics, the state's own or the clip's
+        int64_t goalUs = 0;       // driving a goal, its stop step included
+        int64_t kinematicsUs = 0; // the joint angles: the inverse kinematics, the state's own or the clip's
     };
     const Timing& timing() const { return lastTiming; }
 
     /** How fast the servos turn a joint (deg/s), which caps the walk; from the control task, before update(). */
     void useServoSpeedLimit(float limit) { walkState.useServoSpeedLimit(limit); }
+
+    /** Holds the legs where they are, whatever the mode, while limp servos are switched on; before each update(). */
+    void holdStill(bool hold) { heldStill = hold; }
 
     /** Whether update() applied a mode message since the last call. */
     bool takeModeApplied() { return std::exchange(modeApplied, false); }
@@ -77,6 +81,9 @@ class MotionService {
     bool walkNNAvailable() const { return walkNNVerified.load(); }
 
     inline bool isActive() { return state != nullptr; }
+
+    /** The body pose and feet of the last update(); for the control task. */
+    const body_state_t& bodyState() const { return body_state; }
 
     /** The mode and gait in force, for the socket's task to report: the robot, not the app, owns them. */
     socket_message_ModesEnum mode() const { return currentMode.load(); }
@@ -136,16 +143,20 @@ class MotionService {
     // Every mode change, from the app or a gesture, goes through here.
     void setMode(socket_message_ModesEnum mode);
     void applyMode(socket_message_ModesEnum mode);
-    void startAnimation(const MotionInbox::Play &play);
-    void holdPose(const anim::Pose &pose);
+    void startAnimation(const MotionInbox::Play& play);
+    void holdPose(const anim::Pose& pose);
     void enterAnimate();
     void recordAnimationStatus();
+    void layBodyToRest();
     void stopLocomotion();
     void centreSticks();
     void startGoal(const Goal& goal, uint32_t id);
     void cancelGoal();
     void resumeAutoGait();
     void driveGoal(const BodyStep& step, float dt);
+    void holdHeading(const BodyStep& step, float dt);
+    void releaseHeading();
+    void steer();
     void recordGoalStatus();
     void switchVariant(KinematicsVariant variant);
     bool walkNNAllowed() const;
@@ -156,10 +167,13 @@ class MotionService {
     const KinConfig* config = nullptr;
     std::optional<Kinematics> kinematics;
     bool modeApplied = false;
+    bool heldStill = false;
     std::optional<KinematicsVariant> variantApplied;
 
     CommandMsg command = {0, 0, 0, 0, 0, 0, 0};
     int64_t commandRxUs = 0;
+    HeadingHold headingHold;
+    float headingStick = 0;
     bool linkLostNow = false;
     FallDetector fallDetector;
 

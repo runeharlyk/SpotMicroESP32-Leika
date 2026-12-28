@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ota_image.h>
 #include <peripherals/peripherals.h>
 #include <variant.h>
 #include "platform_shared/message.pb.h"
@@ -31,7 +32,10 @@ struct RuntimeFeatures {
     bool walkNN;
 };
 
-/** The PlatformIO env this firmware was built for. */
+/** The PlatformIO env this firmware was built for, where an image names it (ota_image.h). */
+extern const ota_image::BoardDescription BOARD_DESCRIPTION;
+
+/** The same env, out of the marker the app reads. */
 const char *buildTarget();
 
 void printFeatureConfiguration();

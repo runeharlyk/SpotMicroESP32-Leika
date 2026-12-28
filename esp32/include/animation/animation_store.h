@@ -52,7 +52,8 @@ class AnimationStore {
     /** The built-ins, then the clip files; a file named like a built-in is shadowed and left out. */
     std::vector<Entry> list() const {
         std::vector<Entry> entries;
-        for (const BuiltinClip &builtin : BUILTIN_CLIPS) entries.push_back({builtin.name, true, (uint32_t)builtin.size});
+        for (const BuiltinClip &builtin : BUILTIN_CLIPS)
+            entries.push_back({builtin.name, true, (uint32_t)builtin.size});
         DIR *dir = opendir(directory_.c_str());
         if (!dir) return entries;
         while (dirent *entry = readdir(dir)) {
@@ -96,4 +97,4 @@ class AnimationStore {
     }
 };
 
-}  // namespace anim
+} // namespace anim

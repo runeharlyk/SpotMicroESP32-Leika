@@ -54,14 +54,14 @@ SCRIPT = (
 # or more in some segment, by script time and over a cycle alike (the hips' in the turn, the femurs' and tibias' in
 # every walk).
 #
-# The stand pose, per joint: up to 4 degrees apart against the virtual robot (rr_femur).
-MAX_STAND_OFFSET_DEG = 6.0
+# The stand pose, per joint: up to 1 degree apart against the virtual robot (rr_tibia).
+MAX_STAND_OFFSET_DEG = 4.0
 # The joints' motion from that stand pose, as an RMS over a segment aligned by script time, with the simulation holding
-# each segment as long as the robot did: up to 3 degrees against the virtual robot (the tibias).
-MAX_MOTION_RMS_DEG = 6.0
+# each segment as long as the robot did: up to 1 degree against the virtual robot (the tibias).
+MAX_MOTION_RMS_DEG = 4.0
 # The same over a mean cycle (CYCLE_BINS samples between the front-right foot's lift-offs), so the cadence and the phase
-# drop out and the stride and lift remain: up to 3 degrees against the virtual robot.
-MAX_CYCLE_RMS_DEG = 6.0
+# drop out and the stride and lift remain: up to 1 degree against the virtual robot.
+MAX_CYCLE_RMS_DEG = 4.0
 # Feet lifted per second: both step at 0.98 Hz (speed_model.SPEED's 1 Hz slowed by the joint speed cap), within
 # 0.01 Hz; a step of 0.1 in the speed the client sends changes it by 0.2 Hz.
 MAX_CADENCE_DIFF_HZ = 0.1
@@ -74,6 +74,7 @@ MAX_TILT_DIFF_DEG = 6.0
 # The ticks in which the two report different modes, as a share of a segment: the robot takes a tick or two to switch.
 MAX_MODE_MISMATCH = 0.05
 
+RISE_S = 1.0  # both rise from rest before the script starts
 CYCLE_BINS = 50
 LIFT_M = 0.005  # a foot this far above its stand height is in the air: a sixth of the 30 mm lift
 JOINT_NAMES = [f"{leg}_{joint}" for leg in LEG_NAMES for joint in ("hip", "femur", "tibia")]
@@ -124,6 +125,8 @@ def record_simulation(held: list[float] | None = None) -> list[Trace]:
     traces = []
     try:
         robot.set_gait(Gait.TROT)
+        robot.stand()
+        robot.sleep(RISE_S)
         for segment, seconds in zip(SCRIPT, held or [segment.seconds for segment in SCRIPT]):
             _command(robot, segment)
             rows = []
@@ -144,8 +147,10 @@ def record_robot(robot: Robot, backend: RealBackend) -> list[Trace]:
     variant = speed_model.known_variant(backend.features.variant)
     if variant != VARIANT:
         raise RobotError(f"the simulation models the Pico ({VARIANT}), not a {variant}")
-    backend.start_recording()
     robot.set_gait(Gait.TROT)
+    robot.stand()
+    robot.sleep(RISE_S)
+    backend.start_recording()
     for segment in SCRIPT:
         _command(robot, segment)
         robot.sleep(segment.seconds)

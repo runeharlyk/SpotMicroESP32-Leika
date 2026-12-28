@@ -129,6 +129,83 @@ describe('controller panel', () => {
         expect(get(outControllerData).height).toBe(0.25)
     })
 
+    const toggle = (name: string) =>
+        [...document.body.querySelectorAll('label')]
+            .find(label => label.textContent?.trim() === name)
+            ?.querySelector<HTMLInputElement>('input')
+    const headingToggle = () => toggle('Hold heading')
+    const climbToggle = () => toggle('Climb')
+
+    it('asks a walking robot to hold its heading once the toggle is on, and keeps asking as the sticks move', () => {
+        open(ModesEnum.WALK)
+        button('Adjustments')!.click()
+        flushSync()
+        expect(shown(headingToggle())).toBe(true)
+        expect(get(outControllerData).holdHeading).toBe(false)
+
+        headingToggle()!.click()
+        flushSync()
+        expect(get(outControllerData).holdHeading).toBe(true)
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w' }))
+        expect(get(outControllerData)).toMatchObject({ holdHeading: true, left: { y: 1 } })
+    })
+
+    it('offers no heading hold and no climb standing', () => {
+        open(ModesEnum.STAND)
+        expect(headingToggle()).toBeUndefined()
+        expect(climbToggle()).toBeUndefined()
+    })
+
+    it('has a walking robot climb while the toggle is on, whose posture and pace the sliders then leave alone', () => {
+        open(ModesEnum.WALK)
+        button('Adjustments')!.click()
+        flushSync()
+        const sliders = () =>
+            ['Speed', 'Body height', 'Step height'].map(
+                name => (slider(name) as HTMLInputElement).disabled
+            )
+        expect(get(outControllerData).climb).toBe(false)
+        expect(sliders()).toEqual([false, false, false])
+
+        climbToggle()!.click()
+        flushSync()
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w' }))
+        expect(get(outControllerData)).toMatchObject({ climb: true, left: { y: 1 } })
+        expect(sliders()).toEqual([true, true, true])
+
+        mode.set({ mode: ModesEnum.STAND })
+        flushSync()
+        expect((slider('Body height') as HTMLInputElement).disabled).toBe(false)
+
+        mode.set({ mode: ModesEnum.WALK })
+        flushSync()
+        climbToggle()!.click()
+        flushSync()
+        expect(get(outControllerData).climb).toBe(false)
+        expect(sliders()).toEqual([false, false, false])
+    })
+
+    it("offers the simulated robot the heading hold and the climb under the firmware's controller, not under the training one", () => {
+        open(ModesEnum.WALK)
+        simulation.mode.set(ModesEnum.WALK)
+        driveSimulation(true)
+        flushSync()
+        expect(headingToggle()).toBeUndefined()
+        expect(climbToggle()).toBeUndefined()
+
+        simulation.player.set({
+            playClip: () => true,
+            stopClip: () => {},
+            animationStatus: () => AnimationStatus.create()
+        })
+        flushSync()
+        headingToggle()!.click()
+        climbToggle()!.click()
+        expect(get(simulation.input)).toMatchObject({ holdHeading: true, climb: true })
+        expect(get(outControllerData)).toMatchObject({ holdHeading: false, climb: false })
+    })
+
     it('shows a mode the robot reports but nobody picks, such as a clip playing', () => {
         open(ModesEnum.ANIMATE)
         const modeSelect = byLabel<HTMLSelectElement>('Mode')!

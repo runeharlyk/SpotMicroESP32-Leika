@@ -101,6 +101,9 @@ Write every outcome, failures included, into a new section above, headed with th
   Expected: the feet ease in over 0.5 s with no snap and no foot dragged.
 - **The tip on the rise:** `record.py --robot <ip> --seconds 10` while pressing STAND from REST, then `report_recording.py` on the file.
   Record: roll and pitch over the first 2 s, against the roll of -13 and pitch of +8 degrees measured before the compensation was held during the rise.
+- **The servos switched on in turn:** with the INA219 or a scope on the servo rail, press STAND from DEACTIVATED with the robot lying on the floor, then centre all servos from the servo page after switching them off and on.
+  Expected: the hips, the femurs and the knees move in that order, 0.1 s apart, the robot rises only after the last one, about 1.3 s after the press, and does not tip as the knees come on one corner at a time.
+  Record: the rail's lowest voltage, against the same press on the build before.
 - **The servo page's switch with the servos powered:** on the servo page switch the servos off, then on, then set one servo's PWM.
   Expected: off leaves every servo limp, and on drives nothing until the PWM is set, then only that servo moves (757a64eb).
 - **The servo supply:** measure the servo rail, with the INA219 at 0x41 where fitted, enter it on the servo page and set the low-battery cut-off.
@@ -110,6 +113,14 @@ Write every outcome, failures included, into a new section above, headed with th
 
 - **AUTO's walked speed at the swap, on the floor:** the swap itself passed on the stand on 2026-10-28; on the floor walk just below and just above a fifth of the stick, with a standstill between, against a tape measure.
   Expected: the commanded speed does not jump at the swap, while the Pico's reach limit leaves the crawl at its full stroke about 0.82 of it, so the walked speed still rises about 1.2 times there (`docs/motion_system.md`, AUTO gait).
+- **AUTO's change of gait mid-walk, on the floor:** in AUTO, walk with the stick at 0.15, push it to 0.6 and back every 3 s, forward, sideways and turning; then let it go from the rim.
+  Expected: the robot walks on through every change, on its feet and without a foot dragged, and stops in the trot it walked in.
+- **The heading hold:** on a robot whose gyro is calibrated, walk straight along a line for 2 m with "Hold heading" off and again with it on, in both gaits; then turn, let the turn stick go and walk on.
+  Expected: with the hold it stays along the line, does not weave, and after the turn walks on where it points.
+  Record: the angle off the line at the end of each.
+- **The climb:** on the flat first, walk with "Climb" on, forward, back, sideways and turning, and switch it on and off mid-walk; then walk straight at a board across the way, 20 mm high, then 30 and 40, from three distances each, with a hand by the robot.
+  Expected: it stops on all four feet for each change, and gets every foot onto the board without falling back off it; in MuJoCo it does up to 40 mm, and tilts by up to 24 degrees.
+  Record: the highest board it gets onto each time, and which foot fails on the next.
 - **A new step height mid-walk:** walk forward and move the step height slider from 0.25 to 1.
   Expected: the raised feet rise over about a third of a second instead of jumping.
 - **The sticks over Bluetooth:** drive from the app over Bluetooth on the stand, then on the floor.

@@ -13,7 +13,7 @@ const registerFetchIntercept = async () => {
         if (url.startsWith('http')) {
             try {
                 const urlObj = new URL(url)
-                const pathOnly = urlObj.pathname
+                const pathOnly = decodeURIComponent(urlObj.pathname)
                 file = await fileService?.getFile(pathOnly)
                 if (file?.isOk() && file.inner) return new Response(new Uint8Array(file.inner))
             } catch {

@@ -19,7 +19,8 @@
         driveMode,
         drivenGait,
         drivenMode,
-        drivesSimulation
+        drivesSimulation,
+        simulation
     } from '$lib/stores/drive'
     import type { vector } from '$lib/types/models'
     import { gamepadButtonsEdges, gamepadStickInput, hasGamepad } from '$lib/stores/gamepad'
@@ -140,6 +141,12 @@
     const clipsPlayable = $derived(
         $drivenMode === ModesEnum.STAND || $drivenMode === ModesEnum.ANIMATE
     )
+    const simulatedPlayer = simulation.player
+    // The firmware holds a heading and climbs, on a robot and simulated; the training controller, which plays no clips,
+    // does neither.
+    const firmwareWalks = $derived(!$drivesSimulation || $simulatedPlayer !== null)
+    // The climb walks a posture and a pace of its own.
+    const climbing = $derived(walking && firmwareWalks && $input.climb)
 </script>
 
 <div class="absolute top-0 left-0 h-dvh w-full">
@@ -240,6 +247,10 @@
                 <div class="min-w-0">{@render slider('height', 'Body height')}</div>
                 {#if walking}
                     <div class="min-w-0">{@render slider('s1', 'Step height')}</div>
+                    {#if firmwareWalks}
+                        {@render toggle('holdHeading', 'Hold heading')}
+                        {@render toggle('climb', 'Climb')}
+                    {/if}
                 {/if}
             </div>
         </div>
@@ -249,6 +260,21 @@
         {/if}
     </div>
 </div>
+
+{#snippet toggle(key: 'holdHeading' | 'climb', label: string)}
+    <label class="flex items-center gap-2 text-xs font-medium">
+        <input
+            type="checkbox"
+            class="toggle toggle-sm toggle-primary"
+            checked={$input[key]}
+            onchange={event => {
+                const on = event.currentTarget.checked
+                steer(data => (data[key] = on))
+            }}
+        />
+        {label}
+    </label>
+{/snippet}
 
 {#snippet slider(key: SliderKey, label: string)}
     <div class="flex items-baseline justify-between gap-2">
@@ -262,6 +288,7 @@
         step="0.01"
         max="1"
         value={$input[key]}
+        disabled={climbing}
         oninput={e => handleRange(Number((e.target as HTMLInputElement).value), key)}
         class="range range-xs pointer-coarse:range-sm range-primary w-full"
     />

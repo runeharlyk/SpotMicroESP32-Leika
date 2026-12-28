@@ -101,6 +101,9 @@ A robot without a variant has neither: the motion service refuses every mode but
 The twelve joints are driven by a PCA9685 at 50 Hz from a 27 MHz oscillator.
 The board starts asleep with every channel off, so that the legs do not jump to the pose a board kept across a reset.
 It wakes when a mode that moves the legs (rest, stand, walk) is selected or the app activates the servos.
+Its servos are limp then, each at an angle nobody knows, and one that starts draws its stall current until it turns: they are switched on one after another, 0.1 s apart, the hips first, then the femurs and last the knees (`servos_in_turn.h`).
+The legs wait in the rest pose for the 1.3 s that takes, whatever the mode, and the mode takes them from there.
+A servo board that lost power starts the same way, and so does the servo page's "all servos" while they are limp.
 Selecting a mode without a motion state (deactivated, idle, calibration) puts it back to sleep.
 
 Each joint's PWM follows from three parts:
@@ -119,6 +122,9 @@ This limit is the only filtering between the motion state's angles and the servo
 
 Services keep their settings as protobuf files in the `/config` directory of the LittleFS partition: WiFi, access point, camera, servo, peripheral (pins, I2C frequency, IMU, disabled sensors, LED strip) and robot (name and variant).
 An invalid settings write is refused and leaves the stored settings unchanged.
+A changed setting is in force at once, but while the robot moves its file waits until no servo has been asked to move for a second or the servos sleep (`template/held_saves.h`): a flash write stops both cores, and the gait would miss control ticks.
+A restart writes what waits first; power lost before then leaves the old value.
+Files sent by the app, such as an animation, are written as they arrive.
 
 Apart from the camera stream (`/api/camera/stream`, MJPEG) and the embedded web app, the robot's API is the WebSocket at `/api/ws`, carrying protobuf messages from `platform_shared/message.proto`.
 Commands, periodic broadcasts, settings, file transfer and the per-tick telemetry stream all travel over it, see [WebSocket](websocket.md).
@@ -129,6 +135,7 @@ A state topic, such as the mode or the goal's status, answers a subscribe with i
 On the S3 boards with PSRAM, a `NimbleLink` adapter serves the app over a Bluetooth LE Nordic UART Service, with the commands, requests and broadcasts of the WebSocket but no telemetry and no file or firmware transfer, see [Bluetooth link](bluetooth.md).
 The service task broadcasts the IMU, the sonars, the servo rail and RSSI every 100 ms and the system analytics every 2 s, to the clients that subscribed on any link.
 The analytics include every task's least free stack since it started, tightest first (System metrics), which is what a stack can be trimmed by; the serial link's 8 KB read task is the one the heap budget points at.
+They also count the control loop's ticks since boot and those that ran past their 10 ms, so a stalled bus or an overloaded core shows without recording telemetry.
 
 The telemetry stream is recorded only while a client is subscribed.
 The control task puts one sample per tick in a ring of 64 ticks, and the service task sends them in batches of 10, preceded by a header describing the robot's firmware, variant, IMU and settings.

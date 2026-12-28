@@ -40,6 +40,7 @@
 #include <settings/placeholders.h>
 #include <settings/imu_settings.h>
 #include <settings/settings_topic.h>
+#include <utils/control_pacer.h>
 #include <variant.h>
 #include <algorithm>
 #include <atomic>
@@ -111,6 +112,7 @@ static bool anyTelemetrySubscribers() {
 Peripherals peripherals;
 ServoController servoController;
 MotionService motionService;
+static ControlPacer controlPacer {pdMS_TO_TICKS(10)};
 
 // The servo page's switch, applied by the control task between its writes (applyServoSwitch).
 enum class ServoSwitch : uint8_t { NONE, ON, OFF };
@@ -142,7 +144,7 @@ static SettingsTopic<api_WifiSettings> wifiSettingsTopic {wifiService.protoHandl
 static SettingsTopic<api_APSettings> apSettingsTopic {apService.protoHandler};
 Telemetry telemetry;
 EspOtaFlash otaFlash;
-OtaSession otaSession {otaFlash};
+OtaSession otaSession {otaFlash, feature_service::BOARD_DESCRIPTION.board};
 #if USE_OTA_DOWNLOAD
 EspHttpSource otaSource;
 OtaDownload otaDownload {otaSession, otaSource};
@@ -302,9 +304,10 @@ static LinkClient wsOwner(Client client) {
 
 // Answers a request later from another task, on the link it came on. A client that left before the answer must not
 // get it, nor whoever holds its socket now; `fill` sets the response, and may change the status from 200.
-static std::function<void(const ReplyFiller &)> replyLater(const socket_message_CorrelationRequest &req, Client client) {
-    return [correlationId = req.correlation_id, client, session = client.link->session(client.id)](
-               const ReplyFiller &fill) {
+static std::function<void(const ReplyFiller &)> replyLater(const socket_message_CorrelationRequest &req,
+                                                           Client client) {
+    return [correlationId = req.correlation_id, client,
+            session = client.link->session(client.id)](const ReplyFiller &fill) {
         auto reply = new (std::nothrow) socket_message_CorrelationResponse();
         if (!reply) {
             ESP_LOGE("main", "No memory to answer request %u", (unsigned)correlationId);
@@ -463,8 +466,8 @@ static void pushSettingsOnChange() {
         [](const std::string &) { pushToAll(socket_message_Message_stored_peripheral_settings_tag); }, false);
     wifiService.addUpdateHandler(
         [](const std::string &) { pushToAll(socket_message_Message_stored_wifi_settings_tag); }, false);
-    apService.addUpdateHandler(
-        [](const std::string &) { pushToAll(socket_message_Message_stored_ap_settings_tag); }, false);
+    apService.addUpdateHandler([](const std::string &) { pushToAll(socket_message_Message_stored_ap_settings_tag); },
+                               false);
 }
 
 void setupEventSocket() {
@@ -553,22 +556,26 @@ void setupEventSocket() {
 
         {socket_message_CorrelationRequest_i2c_scan_data_request_tag,
          [](const auto &req, auto &res, Client client) {
-             replyFromSensorTask(req, res, client, [](socket_message_CorrelationResponse &reply) {
-                 reply.which_response = socket_message_CorrelationResponse_i2c_scan_data_tag;
-                 peripherals.scanI2C();
-                 peripherals.getI2CScanProto(reply.response.i2c_scan_data);
-             });
+             replyFromSensorTask(
+                 req, res, client,
+                 [](socket_message_CorrelationResponse &reply) {
+                     reply.which_response = socket_message_CorrelationResponse_i2c_scan_data_tag;
+                     peripherals.scanI2C();
+                     peripherals.getI2CScanProto(reply.response.i2c_scan_data);
+                 });
          }},
 
         {socket_message_CorrelationRequest_imu_calibrate_execute_tag,
          [](const auto &req, auto &res, Client client) {
-             replyFromSensorTask(req, res, client, [](socket_message_CorrelationResponse &reply) {
-                 reply.which_response = socket_message_CorrelationResponse_imu_calibrate_data_tag;
-                 const Peripherals::ImuCalibration result = peripherals.calibrateIMU(true, waitForSensorPace);
-                 reply.response.imu_calibrate_data.success = result.still;
-                 reply.response.imu_calibrate_data.levelled = result.levelled;
-                 reply.response.imu_calibrate_data.tilt_deg = result.tiltDeg;
-             });
+             replyFromSensorTask(
+                 req, res, client,
+                 [](socket_message_CorrelationResponse &reply) {
+                     reply.which_response = socket_message_CorrelationResponse_imu_calibrate_data_tag;
+                     const Peripherals::ImuCalibration result = peripherals.calibrateIMU(true, waitForSensorPace);
+                     reply.response.imu_calibrate_data.success = result.still;
+                     reply.response.imu_calibrate_data.levelled = result.levelled;
+                     reply.response.imu_calibrate_data.tilt_deg = result.tiltDeg;
+                 });
          }},
 
         {socket_message_CorrelationRequest_system_information_request_tag,
@@ -576,7 +583,7 @@ void setupEventSocket() {
              res.which_response = socket_message_CorrelationResponse_system_information_response_tag;
              res.response.system_information_response.has_analytics_data = true;
              res.response.system_information_response.has_static_system_information = true;
-             system_service::getAnalytics(res.response.system_information_response.analytics_data);
+             system_service::getAnalytics(res.response.system_information_response.analytics_data, controlPacer);
              system_service::getStaticSystemInformation(
                  res.response.system_information_response.static_system_information);
          }},
@@ -666,14 +673,14 @@ void setupEventSocket() {
         // The query runs in its own task and replies from there, so the socket is not held up.
         {socket_message_CorrelationRequest_mdns_query_request_tag,
          [](const auto &req, auto &res, Client client) {
-             mdnsService.queryAsync(req.request.mdns_query_request,
-                                    [reply = replyLater(req, client)](const api_MDNSQueryResponse &result) {
-                                        reply([&result](socket_message_CorrelationResponse &response) {
-                                            response.which_response =
-                                                socket_message_CorrelationResponse_mdns_query_response_tag;
-                                            response.response.mdns_query_response = result;
-                                        });
-                                    });
+             mdnsService.queryAsync(
+                 req.request.mdns_query_request,
+                 [reply = replyLater(req, client)](const api_MDNSQueryResponse &result) {
+                     reply([&result](socket_message_CorrelationResponse &response) {
+                         response.which_response = socket_message_CorrelationResponse_mdns_query_response_tag;
+                         response.response.mdns_query_response = result;
+                     });
+                 });
              res.status_code = 0;
          }},
 
@@ -890,8 +897,7 @@ void setupEventSocket() {
              const socket_message_ModesEnum mode = motionService.mode();
              if (mode != socket_message_ModesEnum_STAND && mode != socket_message_ModesEnum_ANIMATE)
                  return refuse(409, "Stand first");
-             if (mode == socket_message_ModesEnum_ANIMATE &&
-                 motionService.animationStatus().state != anim::State::IDLE)
+             if (mode == socket_message_ModesEnum_ANIMATE && motionService.animationStatus().state != anim::State::IDLE)
                  return refuse(409, "A clip is playing");
              motionService.inbox.postPose(pose, wsOwner(client));
          }},
@@ -910,7 +916,7 @@ void setupEventSocket() {
              const uint32_t size = coreDumpStore.size();
              if (size == 0) return FileSystemWS::fsHandler.refuseDownload("No core dump stored", client.id);
              std::unique_ptr<FileSystemWS::DownloadSource> source(new (std::nothrow)
-                                                                       CoreDumpSource(coreDumpStore, size));
+                                                                      CoreDumpSource(coreDumpStore, size));
              if (!source) return FileSystemWS::fsHandler.refuseDownload("Out of memory", client.id);
              FileSystemWS::fsHandler.startDownload(std::move(source), size, client.id);
          }},
@@ -932,11 +938,16 @@ void setupEventSocket() {
     // File transfer, the core dump download and firmware updates go over the WebSocket only: their 16 KiB chunks
     // outgrow a serial frame, and a firmware image would take minutes over Bluetooth.
     static const pb_size_t WEBSOCKET_ONLY[] = {
-        socket_message_CorrelationRequest_fs_delete_request_tag,   socket_message_CorrelationRequest_fs_mkdir_request_tag,
-        socket_message_CorrelationRequest_fs_list_request_tag,     socket_message_CorrelationRequest_fs_download_request_tag,
-        socket_message_CorrelationRequest_fs_upload_start_tag,     socket_message_CorrelationRequest_fs_cancel_transfer_tag,
-        socket_message_CorrelationRequest_ota_start_tag,           socket_message_CorrelationRequest_ota_chunk_tag,
-        socket_message_CorrelationRequest_ota_finish_tag,          socket_message_CorrelationRequest_core_dump_download_tag,
+        socket_message_CorrelationRequest_fs_delete_request_tag,
+        socket_message_CorrelationRequest_fs_mkdir_request_tag,
+        socket_message_CorrelationRequest_fs_list_request_tag,
+        socket_message_CorrelationRequest_fs_download_request_tag,
+        socket_message_CorrelationRequest_fs_upload_start_tag,
+        socket_message_CorrelationRequest_fs_cancel_transfer_tag,
+        socket_message_CorrelationRequest_ota_start_tag,
+        socket_message_CorrelationRequest_ota_chunk_tag,
+        socket_message_CorrelationRequest_ota_finish_tag,
+        socket_message_CorrelationRequest_core_dump_download_tag,
     };
 
     auto answer = [](const socket_message_CorrelationRequest &data, Client client) {
@@ -961,8 +972,8 @@ void setupEventSocket() {
             it->second(data, *res, client);
             if (res->status_code != 0) client.link->emit(*res, client.id);
         } else {
-            // 501 is answered to nothing else, so a client tells a build without the request (older, or without the feature)
-            // from a refusal.
+            // 501 is answered to nothing else, so a client tells a build without the request (older, or without the
+            // feature) from a refusal.
             res->status_code = 501;
             strncpy(res->error_message, "Unknown request", sizeof(res->error_message) - 1);
             client.link->emit(*res, client.id);
@@ -971,17 +982,19 @@ void setupEventSocket() {
         delete res;
     };
     for (CommAdapterBase *link : links)
-        link->on<socket_message_CorrelationRequest>(
-            [answer, link](const socket_message_CorrelationRequest &data, int clientId) { answer(data, {link, clientId}); });
+        link->on<socket_message_CorrelationRequest>([answer, link](const socket_message_CorrelationRequest &data,
+                                                                   int clientId) { answer(data, {link, clientId}); });
 }
 
 // Sensors wait on conversions, resets and echoes for up to seconds; they run below the control loop, which only
 // copies out their latest readings. A 5 ms timer paces them, since the 100 Hz FreeRTOS tick cannot.
 void sensorLoopEntry(void *) {
     static TaskHandle_t sensorTask = xTaskGetCurrentTaskHandle();
-    const esp_timer_create_args_t pace = {
-        .callback = [](void *) { xTaskNotifyGive(sensorTask); }, .arg = nullptr, .dispatch_method = ESP_TIMER_TASK,
-        .name = "sensor pace", .skip_unhandled_events = true};
+    const esp_timer_create_args_t pace = {.callback = [](void *) { xTaskNotifyGive(sensorTask); },
+                                          .arg = nullptr,
+                                          .dispatch_method = ESP_TIMER_TASK,
+                                          .name = "sensor pace",
+                                          .skip_unhandled_events = true};
     esp_timer_handle_t timer;
     ESP_ERROR_CHECK(esp_timer_create(&pace, &timer));
     ESP_ERROR_CHECK(esp_timer_start_periodic(timer, 5000));
@@ -1001,15 +1014,14 @@ void sensorLoopEntry(void *) {
 }
 
 static void recordTick(const TickTimes &times, const ImuSample &imu, ServoWrite write) {
-    static socket_message_TickSample tick;  // about 340 bytes: kept off the control task's stack
+    static socket_message_TickSample tick; // about 340 bytes: kept off the control task's stack
     fillTickSample(tick, times, imu, write, motionService, servoController);
     telemetry.record(tick);
 }
 
 void SpotControlLoopEntry(void *) {
     ESP_LOGI("main", "Control task starting");
-    TickType_t xLastWakeTime = xTaskGetTickCount();
-    const TickType_t xFrequency = pdMS_TO_TICKS(10);
+    controlPacer.start();
 
     // The servo board starts before the sensor task probes the IMU: started in either order at once, their start-ups
     // shared the bus and the IMU went undetected on about half the boots of one build on the Spot Pico (2026-10-29).
@@ -1033,6 +1045,7 @@ void SpotControlLoopEntry(void *) {
         const ImuSample imu = peripherals.imuSample();
         const gesture_t gesture = peripherals.takeGesture();
         motionService.useServoSpeedLimit(servoController.speedLimit());
+        motionService.holdStill(servoController.startingUp());
         motionService.update(imu, updating() ? gesture_t::eGestureNone : gesture);
         if (motionService.takeModeApplied())
             motionService.isActive() ? servoController.activate() : servoController.deactivate();
@@ -1050,9 +1063,7 @@ void SpotControlLoopEntry(void *) {
         tickSeq++;
         lastTickStart = tickStart;
         ledService.loop();
-        // A tick that overran (a servo board that times out, a slow bus) starts the schedule afresh: catching
-        // up would run every missed tick back to back once the stall ends.
-        if (xTaskDelayUntil(&xLastWakeTime, xFrequency) == pdFALSE) xLastWakeTime = xTaskGetTickCount();
+        controlPacer.wait();
     }
 }
 
@@ -1122,15 +1133,19 @@ void serviceLoopEntry(void *) {
 
     WiFi.init();
     wifiService.begin();
-    mdnsService.begin(wifiService.getHostname().c_str(), robotService.name().c_str(), variantName(activeVariant.load()));
-    robotService.addUpdateHandler([](const std::string &) { mdnsService.setInstance(robotService.name().c_str()); }, false);
-    wifiService.addUpdateHandler([](const std::string &) { mdnsService.setHostname(wifiService.getHostname().c_str()); },
-                                 false);
+    mdnsService.begin(wifiService.getHostname().c_str(), robotService.name().c_str(),
+                      variantName(activeVariant.load()));
+    robotService.addUpdateHandler([](const std::string &) { mdnsService.setInstance(robotService.name().c_str()); },
+                                  false);
+    wifiService.addUpdateHandler(
+        [](const std::string &) { mdnsService.setHostname(wifiService.getHostname().c_str()); }, false);
     apService.begin();
 
 #if USE_CAMERA
-    if (cameraDisabled()) ESP_LOGI("main", "Camera disabled in the peripheral settings");
-    else cameraDetected = cameraService.begin() == ESP_OK;
+    if (cameraDisabled())
+        ESP_LOGI("main", "Camera disabled in the peripheral settings");
+    else
+        cameraDetected = cameraService.begin() == ESP_OK;
 #endif
 
     setupServer();
@@ -1145,6 +1160,7 @@ void serviceLoopEntry(void *) {
     ESP_LOGI("main", "Service task started");
 
     for (;;) {
+        held_saves::flush();
         wifiService.loop();
         apService.loop();
 #if SOC_WIFI_SUPPORTED
@@ -1157,7 +1173,7 @@ void serviceLoopEntry(void *) {
             system_service::sampleCpuUsage();
             if (anySubscribers(socket_message_Message_analytics_tag)) {
                 socket_message_AnalyticsData analytics = socket_message_AnalyticsData_init_zero;
-                system_service::getAnalytics(analytics);
+                system_service::getAnalytics(analytics, controlPacer);
                 emitToAll(analytics);
             }
         });
@@ -1250,14 +1266,17 @@ extern "C" void app_main(void) {
     robotService.begin();
     const KinematicsVariant bootVariant = robotService.variant();
     activeVariant = bootVariant;
-    if (knownVariant(bootVariant)) ESP_LOGI("main", "Variant %s", variantName(bootVariant));
-    else ESP_LOGW("main", "No variant chosen: the servos stay asleep until one is chosen in the app");
+    if (knownVariant(bootVariant))
+        ESP_LOGI("main", "Variant %s", variantName(bootVariant));
+    else
+        ESP_LOGW("main", "No variant chosen: the servos stay asleep until one is chosen in the app");
     motionService.useConfig(kinConfigFor(bootVariant));
     servoController.useJointModel(jointModelFor(bootVariant));
     peripherals.begin();
     driveLeds();
     peripherals.addUpdateHandler([](const std::string &) { driveLeds(); }, false);
     pushSettingsOnChange();
+    held_saves::allowed = [] { return servoController.still(); };
 
     startRequiredTask(serviceLoopEntry, "Service task", 2, tskNO_AFFINITY);
 

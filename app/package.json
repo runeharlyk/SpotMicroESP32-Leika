@@ -3,8 +3,8 @@
     "version": "0.0.1",
     "private": true,
     "scripts": {
-        "dev": "pnpm model && vite dev --host",
-        "build": "pnpm proto && pnpm model && vite build",
+        "dev": "pnpm model && pnpm motion && vite dev --host",
+        "build": "pnpm proto && pnpm model && pnpm motion && vite build",
         "build:embedded": "pnpm proto && cross-env PUBLIC_EMBEDDED_BUILD=true vite build",
         "preview": "vite preview",
         "test": "vitest run",
@@ -14,7 +14,8 @@
         "format": "prettier --write .",
         "test:unit": "vitest",
         "proto": "node scripts/compile_protos.js",
-        "model": "node scripts/build_sim_models.js"
+        "model": "node scripts/build_sim_models.js",
+        "motion": "node scripts/build_motion.js"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",

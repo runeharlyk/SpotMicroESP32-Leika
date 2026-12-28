@@ -53,6 +53,15 @@ The speed and S1 sliders are not used when standing.
 The app has no emergency stop field in the controller message.
 Its stop button selects the deactivated mode.
 
+### Heading hold
+
+A straight stick walks an arc, as slip and the body's rocking turn the robot where its feet do not.
+While the input's `hold_heading` is set ("Hold heading" in the controller's Adjustments), a walk whose turn stick is centred keeps its heading (`heading_hold.h`).
+The heading is taken 0.28 s after the turn stick centres, once the turn it left has eased out; from then on the walk turns against what the fused odometry says the body has turned since, 2 of the turn stick per radian, at most 0.3 and never more than the walk stick's length, outside a deadband of 1 degree.
+A turn, a stop or another mode lets the heading go, and the next walk takes its own.
+A goal move holds its own heading, WALK_NN takes the sticks as they are, and so does the app's simulation under the training controller.
+On the host, over 10 s on a floor that turns the Pico by 0.05 rad/s, it ends 0.2 degrees off instead of 28.6; it has not walked on the robot yet.
+
 ### Dead-man stop
 
 The app re-sends the controller input every 200 ms while a stick is off centre.
@@ -182,15 +191,41 @@ At the same stroke the crawl walks the body about 4.5 times slower than the trot
 Its full stroke is so 0.22 of the trot's top speed, where AUTO swaps to the trot; when both gaits walked the stick's own stroke, the swap changed the commanded speed 4.5 times.
 The crawl holds up to 0.22 and the trot down to 0.16, so a stick held near the boundary does not swap the schedules back and forth.
 The [reach limit](#reach-limit) still shortens what the legs cannot reach: on the Pico at height 0.5 the crawl walks about 0.82 of its full forward stroke, so the walked speed there still rises about 1.2 times at the swap, while on the full-size robot and the Yertle it does not change.
-A swap reassigns every leg's phase, which mid-stride would lift a loaded foot or drop a swinging one, so the walk swaps only at a standstill with all four feet down, and restarts at phase 0, where every foot is down in both schedules.
-A stick that leaves the band of the gait in force mid-walk therefore brings the walk to a stop first, as releasing the stick would, and it walks on in the other gait.
+A swap reassigns every leg's phase, which mid-stride would lift a loaded foot or drop a swinging one, so AUTO swaps between two steps, on a tick with all four feet down, and the body walks on at the speed it had (`swapWalking`):
+
+- The new schedule starts where the diagonal about to lift lifts first, and the stroke changes by the ratio of the gaits' paces.
+- The new schedule places the planted feet elsewhere, so each keeps moving with the ground from where it stands, and its next swing takes it to its place. One that would trail out of the leg's reach before that is dragged along at the edge of it.
+- The crawl hands over with the body shifted over three feet. The trot takes over 0.1 of a cycle into its all-feet-down quarter, which leaves 0.15 of a cycle to centre the body before the first pair lifts, and its reach bound counts the shift that is left.
+- The crawl waits until the stick has asked for it for 0.25 s and the trot has slowed to the crawl's top speed: a stick let go passes through the crawl's band on its way to the centre, and the trot should then stop as a trot.
+- A stick let go before every foot has swung eases the feet home, as it eases out the stroke.
+
+AUTO used to bring the walk to a stop first, which cost most of a second.
+Walking on tips MuJoCo's Pico more over the change, by up to 13 degrees instead of 9 (`simulation/tests/test_auto_gait.py`).
 A start from a standstill waits 0.25 s for the stick to settle, since a stick pushed from the centre to the rim passes through the crawl's band on its way.
-A trot also waits for the body to centre to within 1 mm: the crawl leaves it shifted over three feet, and the trot's reach bound leaves no room for a shift.
-A gait chosen in the app mid-stride is taken the same way (`select_gait`): the walk stops on all four feet, takes the schedule and walks on; taking it at once moved a joint at up to 4,400 deg/s.
+A trot started from a standstill also waits for the body to centre to within 1 mm: the crawl leaves it shifted over three feet.
+A gait chosen in the app mid-stride stops the walk on all four feet first (`select_gait`), as the same stroke walks the trot 4.5 times as fast as the crawl; taking it at once moved a joint at up to 4,400 deg/s.
 The trot centres the body however it was chosen, where a chosen one used to walk on with the crawl's shift and put the Pico's feet out of reach.
 A goal move keeps the gait AUTO had when it started, since its stick slows into the crawl's band near the target and its timeout is reckoned at the starting gait's pace.
 The robot reports AUTO as its gait, and each telemetry tick's `walked` field says which schedule the legs walk.
-This follows the Hexapod's AUTO gait (e1bdc83), which swaps only while it is not stepping, for the same reason.
+This follows the Hexapod's AUTO gait (82e0837), which also changes gait while it walks.
+
+## Climb
+
+While the input's `climb` is set ("Climb" in the controller's Adjustments), the walk gets onto a step: a crawl with a schedule, a swing and a posture of its own (`namespace climb` in `walk_state.h`), whatever the gait and the sliders say.
+A search over MuJoCo's Pico and box steps found them:
+
+- A foot rises over the first quarter of its swing, goes forward over the middle third and comes down over the last quarter, where the crawl's goes forward as it rises, into the riser.
+- The body leans ahead, by up to 35 % of the front feet's distance ahead of its centre, as the feet already on the step would otherwise tip it back off it.
+- Each foot stands for 87.5 % of the cycle, and each rear foot lifts just before the front one of its own side.
+- The body sways half as far along as the crawl's, and as far sideways.
+- The step height is asked at its highest, of which the knees' bend allows most, the body stands at 0.76 of the height slider and the clock runs at the speed slider's top.
+
+The walk stops on all four feet to take the climb and to leave it, and then walks on in the gait it had, or the one chosen meanwhile.
+A goal keeps the climb it started with, and AUTO rests while it lasts.
+
+In MuJoCo the Pico gets onto a 40 mm step from every distance tried (`simulation/tests/test_climb.py`), where the default crawl stays in front of it.
+It climbs forward only: backwards it got onto no step, and there, sideways and turning the climb serves to line up with one.
+It has not climbed on the robot yet.
 
 ## Trot gait (12 point bezier curve)
 
@@ -214,10 +249,11 @@ The estimate is x and y in metres, yaw in radians counter-clockwise and the dist
 It starts afresh on deactivation and on an `odometry_request` with `reset`; telemetry carries it in every `TickSample`.
 
 The heading fuses the feet's yaw rate with the gyro's z rate (`FusedOdometry`).
-The feet's yaw has no drift, but misses what the gait does not command: the trot rocks the body in yaw, and in MuJoCo a turn comes up 9 % short by the feet.
+The feet's yaw has no drift, but misses what the gait does not command: the trot rocks the body in yaw, and in MuJoCo a turn comes up 3 % short by the feet.
 The gyro has only white noise and the bias the boot calibration left.
 While the feet keep still, a scalar Kalman filter learns that bias from the difference of the two rates (a zero angular rate update); walking, it leaves the bias alone, since the difference then also holds the feet's undercount.
 It also leaves it alone while the body's pose moves (the stand's twist and shift) and for a while after: a slow twist turns the feet by less than the still threshold, but the servos follow it late, and the gyro would read their lag as bias.
+A still robot whose gyro reads more than 0.15 rad/s off the feet and the learnt bias (three times the bias prior) is being turned by hand: the heading takes the gyro's turn, and nothing is learnt from it.
 The heading integrates the two rates weighted by their variances: the gyro's while walking, mostly the feet's while standing.
 The position integrates the feet's displacement in that heading.
 The gyro's rate for a tick is its mean since the sample the last tick took (`GyroYawRate`): the sensor task integrates the z rate over every read, and the control task takes the newest sample at the same point of each tick, so one sample held for the tick would alias what the rate does between samples into the heading.
@@ -235,11 +271,11 @@ Without a fresh gyro reading (none, one older than 50 ms, or one more than 50 ms
 | Still below            | 0.01 rad/s of feet motion                                                | chosen: well under the 0.08 rad/s a walk shows                                                                                 |
 | Pose still below       | 0.0012 rad/s of twist, or of shift at 2 rad/s per m/s, fading over 0.2 s | chosen: what the gyro resolves                                                                                                 |
 
-In MuJoCo, with the gyro biased by 0.05 rad/s and given the measured noise after 2 s standing, the fused heading ends within 0.5 degrees of the base over 4 s turns of about 100 degrees each way and 8 s arcs of 124 and 248 degrees, where the feet's falls 6 to 22 degrees short.
+In MuJoCo, with the gyro biased by 0.05 rad/s and given the measured noise after 2 s standing, the fused heading ends within half a degree of the base over an 8 s arc of 115 degrees, where the feet's falls 2 degrees short (`simulation/tests/test_odometry.py`).
 The compass stays out until it is calibrated, and so does the accelerometer: at a walk the body barely accelerates on average, and a degree of tilt error alone reads as 0.17 m/s^2, so a stall would not stand out.
 
 The estimate knows only what the gait commanded.
-On the real robot the servo smoothing, the error in the PWM per degree and servos near stall shorten the steps, so it runs ahead of the robot; in the MuJoCo simulation the swing's start and end push the body on and it falls 7 to 10 % short.
+On the real robot the servo smoothing, the error in the PWM per degree and servos near stall shorten the steps, so it runs ahead of the robot; in the MuJoCo simulation it reads 0.92 to 1.05 of the distance, by the direction walked.
 Calibrate it against a tape measure before relying on a distance.
 
 ## Goal moves
@@ -250,6 +286,7 @@ From STAND or WALK the motion service switches to WALK and sets the sticks itsel
 It sets them as the walk takes them: a goal to the left sets a negative `lx`, since the walk strafes right on a positive one, and a counter-clockwise turn sets a positive `rx`.
 The target lies along the axis the robot faced when the goal started, and a turn is the odometry's yaw, unwrapped.
 The goal judges the pose the robot would come to rest in were its sticks centred now: the walk predicts the step its stop would still take (`WalkState::stopStep`), the stroke easing out through the gait's dampers and the cycle walking on until every foot is down, and the odometry's fit of the feet that stay on the floor gives it.
+A crawl stops with its body swayed off the centre of its feet; the goal counts it as back there, where STAND brings it.
 The stick slows in proportion over the last 5 cm or 30 degrees, or over two stops' coasts at the asked speed when that is longer, down to a fifth of the asked speed.
 Once the resting pose reaches the target the goal centres the sticks, waits for the walk to have stood still for 0.2 s and judges where the robot stands: within 1 cm or 3 degrees of the target, and a straight goal within 2 cm of its start line, it has arrived and stands.
 Otherwise a corrective pass walks the rest, back if it overshot, or only across the line if it is on the target but off the line; after three passes it gives up.

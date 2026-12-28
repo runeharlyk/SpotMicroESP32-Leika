@@ -10,7 +10,7 @@ import {
     useFeatureFlags,
     variantChoiceNeeded
 } from '../../src/lib/stores/featureFlags'
-import { robotSocketUrl } from '../../src/lib/stores/location-store'
+import { connectRobot } from '../../src/lib/services/robot-link'
 
 type FakeRobot = {
     deviceId: string
@@ -105,7 +105,7 @@ describe('variant setup step', () => {
         servers.push(wss)
         component = mount(VariantSetup, { target: document.body })
 
-        socket.init(robotSocketUrl('localhost:8911'))
+        connectRobot('localhost:8911')
         await until(() => get(socket))
         await new Promise(resolve => setTimeout(resolve, 100))
 
@@ -119,7 +119,7 @@ describe('variant setup step', () => {
         servers.push(wss)
         component = mount(VariantSetup, { target: document.body })
 
-        socket.init(robotSocketUrl('localhost:8912'))
+        connectRobot('localhost:8912')
         await until(() => dialog() !== null)
         expect(dialog()!.textContent).toMatch(/Which robot is this\?/)
 
@@ -137,7 +137,7 @@ describe('variant setup step', () => {
         servers.push(wss)
         component = mount(VariantSetup, { target: document.body })
 
-        socket.init(robotSocketUrl('localhost:8914'))
+        connectRobot('localhost:8914')
         await until(() => dialog() !== null)
         pick(/Yertle/)
         await until(() => chosen.length === 1)
@@ -153,7 +153,7 @@ describe('variant setup step', () => {
         servers.push(wss)
         component = mount(VariantSetup, { target: document.body })
 
-        socket.init(robotSocketUrl('localhost:8913'))
+        connectRobot('localhost:8913')
         await until(() => get(useFeatureFlags()).deviceId === robot.deviceId)
 
         expect(dialog()).toBeNull()

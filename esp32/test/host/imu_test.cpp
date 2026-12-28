@@ -85,13 +85,13 @@ static void aMovingRobotKeepsThePreviousBias() {
     CHECK(!imu.estimateGyroBias([&] { return clock += 5000; }));
     ImuSample sample;
     CHECK(imu.update(clock, sample));
-    CHECK(near(sample.gyro[0], -0.5f - 0.01f, 1e-5f));  // the first, still calibration's bias, not zero
+    CHECK(near(sample.gyro[0], -0.5f - 0.01f, 1e-5f)); // the first, still calibration's bias, not zero
 }
 
 // A steady tilt turns the gyro by a constant, with no spread to give it away; gravity turning in the body does.
 static void aSlowSteadyTiltIsNotTakenForBias() {
     ScriptedImu driver;
-    const float rate = 0.05f;  // rad/s about x, slower than any handling
+    const float rate = 0.05f; // rad/s about x, slower than any handling
     for (int i = 0; i < Imu::BIAS_SAMPLES; i++) {
         RawImu raw = still({rate, 0, 0});
         const float angle = rate * 0.005f * i;
@@ -137,7 +137,7 @@ static void theMountingTurnsChipReadingsIntoTheBodyFrame() {
     Imu imu(&driver, nullptr);
     CHECK(imu.begin(0));
     ImuConfig config;
-    config.mounting = {-1, 0, 0, 0, -1, 0, 0, 0, 1};  // chip turned around on the robot
+    config.mounting = {-1, 0, 0, 0, -1, 0, 0, 0, 1}; // chip turned around on the robot
     imu.configure(config);
     ImuSample sample;
     CHECK(imu.update(5000, sample));
@@ -148,10 +148,10 @@ static void theMountingTurnsChipReadingsIntoTheBodyFrame() {
 static void aTiltedRobotIsFoundWithinTheFastStart() {
     ScriptedImu driver;
     RawImu raw = still();
-    raw.accel = {0, 4.905f, 8.4957f};  // rolled 30 degrees, left side up: the force pushes up and to the left
+    raw.accel = {0, 4.905f, 8.4957f}; // rolled 30 degrees, left side up: the force pushes up and to the left
     driver.script = {raw};
     ScriptedMag mag;
-    mag.field = {20, -20, -34.641f};    // the earth's field (20, 0, -40) as the rolled body sees it
+    mag.field = {20, -20, -34.641f}; // the earth's field (20, 0, -40) as the rolled body sees it
     Imu imu(&driver, &mag);
     CHECK(imu.begin(0));
     ImuSample sample;
@@ -160,7 +160,7 @@ static void aTiltedRobotIsFoundWithinTheFastStart() {
     CHECK(near(sample.gravity[1], -0.5f, 0.02f));
     CHECK(sample.valid & ImuValid::MAG);
     CHECK(!(sample.valid & ImuValid::YAW_DRIFTS));
-    CHECK(mag.reads > 140 && mag.reads < 160);  // 75 Hz over 2 s, not every 200 Hz read
+    CHECK(mag.reads > 140 && mag.reads < 160); // 75 Hz over 2 s, not every 200 Hz read
 }
 
 static void withoutAMagnetometerYawIsMarkedAsDrifting() {
@@ -193,7 +193,7 @@ static void aChipsOwnFusionIsTurnedIntoTheBodyFrame() {
     ScriptedImu driver;
     RawImu raw = still();
     raw.hasOrientation = true;
-    raw.quat = {0.70710678f, 0, 0, 0.70710678f};  // the chip reports a 90 degree yaw
+    raw.quat = {0.70710678f, 0, 0, 0.70710678f}; // the chip reports a 90 degree yaw
     driver.script = {raw};
     Imu imu(&driver, nullptr);
     CHECK(imu.begin(0));
@@ -207,7 +207,7 @@ static void aChipsOwnFusionIsTurnedIntoTheBodyFrame() {
 }
 
 static void settingsWithoutImuUseTheDefaults() {
-    api_PeripheralSettings stored = api_PeripheralSettings_init_zero;  // a file from before ImuSettings
+    api_PeripheralSettings stored = api_PeripheralSettings_init_zero; // a file from before ImuSettings
     const api_ImuSettings settings = effectiveImuSettings(stored);
     CHECK(validImuSettings(settings));
     const ImuConfig config = imuConfigFrom(settings);
@@ -218,13 +218,13 @@ static void settingsWithoutImuUseTheDefaults() {
 static void onlySensibleImuSettingsAreAccepted() {
     api_ImuSettings settings = imuSettingsDefaults();
     CHECK(validImuSettings(settings));
-    settings.mounting[0] = 2;  // a stretch, not a rotation
+    settings.mounting[0] = 2; // a stretch, not a rotation
     CHECK(!validImuSettings(settings));
     settings = imuSettingsDefaults();
     settings.fusion_gain = 0;
     CHECK(!validImuSettings(settings));
     settings = imuSettingsDefaults();
-    settings.mag_soft_iron[4] = 0;  // singular: would flatten one axis of the field
+    settings.mag_soft_iron[4] = 0; // singular: would flatten one axis of the field
     CHECK(!validImuSettings(settings));
 }
 
@@ -233,7 +233,7 @@ static void onlySensibleImuSettingsAreAccepted() {
 static void aRecalibrationDoesNotSpinTheOrientation() {
     ScriptedImu driver;
     RawImu raw = still();
-    raw.accel = {0, 4.905f, 8.4957f};  // rolled 30 degrees
+    raw.accel = {0, 4.905f, 8.4957f}; // rolled 30 degrees
     driver.script = {raw};
     Imu imu(&driver, nullptr);
     CHECK(imu.begin(0));
@@ -248,7 +248,7 @@ static void aRecalibrationDoesNotSpinTheOrientation() {
 
 constexpr float DEG = 0.01745329f;
 constexpr float G = 9.81f;
-constexpr Mat3 TURN = {0, -1, 0, 1, 0, 0, 0, 0, 1};  // the Pico's chip: a quarter turn about z
+constexpr Mat3 TURN = {0, -1, 0, 1, 0, 0, 0, 0, 1}; // the Pico's chip: a quarter turn about z
 
 static Mat3 rotX(float a) { return {1, 0, 0, 0, std::cos(a), -std::sin(a), 0, std::sin(a), std::cos(a)}; }
 static Mat3 rotY(float a) { return {std::cos(a), 0, std::sin(a), 0, 1, 0, -std::sin(a), 0, std::cos(a)}; }
@@ -341,7 +341,7 @@ static void aCompassThatStopsAnsweringFallsBackToSixAxis() {
     int64_t clock = 0;
     for (; clock <= 500000; clock += 5000) imu.update(clock, sample);
     CHECK(sample.valid & ImuValid::MAG);
-    mag.present = false;  // reads now fail
+    mag.present = false; // reads now fail
     for (; clock <= 1000000; clock += 5000) imu.update(clock, sample);
     CHECK(!(sample.valid & ImuValid::MAG));
     CHECK(sample.valid & ImuValid::YAW_DRIFTS);

@@ -15,6 +15,7 @@ const config: UserConfigExport = {
             '$app/paths': path.resolve(__dirname, './tests/stubs/app-paths.ts'),
             '$app/state': path.resolve(__dirname, './tests/stubs/app-state.svelte.ts'),
             '$app/environment': path.resolve(__dirname, './tests/stubs/app-environment.ts'),
+            '$service-worker': path.resolve(__dirname, './tests/stubs/service-worker.ts'),
             '$env/static/public': path.resolve(__dirname, './tests/stubs/env-static-public.ts')
         }
     },
@@ -23,7 +24,8 @@ const config: UserConfigExport = {
     test: {
         globals: true,
         environment: 'jsdom',
-        setupFiles: ['./tests/setup.ts']
+        setupFiles: ['./tests/setup.ts'],
+        globalSetup: ['./scripts/build_motion.js']
     }
 }
 export default defineConfig(config)

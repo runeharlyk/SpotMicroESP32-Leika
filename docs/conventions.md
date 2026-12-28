@@ -110,11 +110,11 @@ The ESP-NOW handheld's sticks reach the motion inbox scaled but unchanged (`esp3
 
 | Fixture rows | Firmware (`esp32/test/host/sign_convention_test.cpp`) | Simulation (`simulation/tests/test_sign_convention.py`) | App (`app/tests/unit/sign-convention.spec.ts`) |
 | --- | --- | --- | --- |
-| `legs` | every variant's mounts and default feet | the port's feet, leg order and leg names | the firmware port's mounts and feet for every variant; the Pico port's feet and leg names |
-| `attitude` | the kinematics, on the feet the IK solves for | the levelling's omega and psi through the port's IK (it has no phi) | the firmware port's kinematics |
-| `walk`, stance feet | the walk state from the controller message, every variant | the port from the client's sticks | the firmware port from the controller message, every variant; the Pico port through `simulationSticks` |
-| `walk`, odometry | `MotionService` from the controller message, every variant | the odometry port on the port's feet, and the client's velocity-to-stick mapping both ways | none: the app has no odometry |
-| `stand` | the stand state from the controller message, every variant | none: the simulation has no stand sticks | the firmware port from the controller message, every variant |
+| `legs` | every variant's mounts and default feet | the port's feet, leg order and leg names | the app kinematics' mounts and feet for every variant; the Pico port's feet and leg names |
+| `attitude` | the kinematics, on the feet the IK solves for | the levelling's omega and psi through the port's IK (it has no phi) | the app's kinematics |
+| `walk`, stance feet | the walk state from the controller message, every variant | the port from the client's sticks | `MotionService` as WebAssembly from the controller message, every variant; the Pico port through `simulationSticks` |
+| `walk`, odometry | `MotionService` from the controller message, every variant | the client's velocity-to-stick mapping both ways | none: the app has no odometry |
+| `stand` | the stand state from the controller message, every variant | none: the client sends no stand sticks | `MotionService` as WebAssembly from the controller message, every variant |
 | `goals` | `MotionService`'s goal on the Pico | the client's `goal_move` in MuJoCo, on the odometry and on the simulated base | none: the app sends no goals |
 
 Each test reads the body over its feet from the feet the inverse kinematics is given, after checking that the IK solves the same legs for those feet under a level body at the origin.

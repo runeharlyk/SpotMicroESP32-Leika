@@ -49,6 +49,20 @@ constexpr std::array<float, SAMPLES + 1> bezierSamples(const float (&points)[12]
     return samples;
 }
 
+constexpr float smoothstep01(const float t) {
+    const float x = std::clamp(t, 0.f, 1.f);
+    return x * x * (3.f - 2.f * x);
+}
+
+// A swing's furthest reach along the stroke, in half strokes, and the swing at SAMPLES + 1 phases: how far along the
+// stroke, in half strokes, and how high, in step heights. The walk's control points overshoot the stroke's ends, so it
+// reaches 1.37.
+struct Swing {
+    static constexpr int SAMPLES = 64;
+    float reach = 1;
+    std::array<float, SAMPLES + 1> along {}, lift {};
+};
+
 enum class WALK_GAIT { TROT, CRAWL };
 
 // The two schedules: each gait's clock rate factor and the share of the cycle a foot stands. A stance sweeps the foot
@@ -57,8 +71,8 @@ inline constexpr float CRAWL_FACTOR = 0.5f, CRAWL_DUTY = 0.85f, TROT_FACTOR = 2,
 
 // AUTO asks the body for the stick's share of the trot's top speed, whichever gait walks it: the crawl walks
 // AUTO_CRAWL_STROKE (about 4.5) times the stroke the stick asks, where at the same stroke the crawl walked that much
-// slower and AUTO's swap changed the speed by as much. AUTO picks the gait from that share, the larger of the stroke and
-// the turn a full stick asks: the crawl up to AUTO_CRAWL_MAX, its own full stroke, and the trot above. The trot in
+// slower and AUTO's swap changed the speed by as much. AUTO picks the gait from that share, the larger of the stroke
+// and the turn a full stick asks: the crawl up to AUTO_CRAWL_MAX, its own full stroke, and the trot above. The trot in
 // force keeps its band AUTO_HYSTERESIS further down, so a stick held at the boundary does not swap the schedules back
 // and forth.
 inline constexpr float AUTO_CRAWL_STROKE = (TROT_FACTOR / TROT_DUTY) / (CRAWL_FACTOR / CRAWL_DUTY);
@@ -68,12 +82,44 @@ constexpr WALK_GAIT selectAutoGait(float demand, WALK_GAIT current) {
     return demand <= crawl_max ? WALK_GAIT::CRAWL : WALK_GAIT::TROT;
 }
 
+/**
+ * The climb: a crawl and a posture made to get onto a step, found by a search over MuJoCo's Pico
+ * (docs/motion_system.md). It walks at the pace and posture these sliders would set, on more of the cycle in stance,
+ * and lifts each rear foot just before the front one of its own side. A foot rises, passes over and comes down, a
+ * share of its swing each. The body leans ahead by a share of the front feet's distance ahead of its centre, and
+ * shifts along by a share of the crawl's. It climbs forward: backwards it got onto no step.
+ */
+namespace climb {
+inline constexpr float HEIGHT = 0.76f, STEP_HEIGHT = 1, SPEED = 1, DUTY = 0.875f;
+inline constexpr std::array<int, 4> ORDER = {0, 2, 1, 3};
+inline constexpr float RISE = 0.25f, OVER_FROM = 1 / 3.f;
+inline constexpr float LEAN = 0.35f, SHIFT_ALONG = 0.5f;
+
+// How far along the stroke the foot is, in half strokes, and how high, in step heights.
+constexpr std::array<float, 2> swingAt(const float phase) {
+    const float over = (phase - OVER_FROM) / (1 - 2 * OVER_FROM);
+    return {2 * smoothstep01(over) - 1, smoothstep01(std::min(phase, 1 - phase) / RISE)};
+}
+
+constexpr Swing swing() {
+    Swing swing;
+    for (int sample = 0; sample <= Swing::SAMPLES; sample++) {
+        const auto [along, lift] = swingAt(float(sample) / Swing::SAMPLES);
+        swing.along[sample] = along;
+        swing.lift[sample] = lift;
+    }
+    return swing;
+}
+} // namespace climb
+
 class WalkState : public MotionState {
   private:
     WALK_GAIT mode = WALK_GAIT::TROT;
+    bool climb_asked = false, climbing = false;
+    WALK_GAIT gait_after_climb = WALK_GAIT::TROT;
     std::optional<WALK_GAIT> requested_gait; // chosen mid-stride, taken at the next standstill (select_gait)
     bool auto_gait = false;
-    float auto_settled_s = 0; // how long AUTO has held a standstill against a command
+    float auto_settled_s = 0; // how long the stick has asked AUTO for a start, or a trot in force for the crawl
     float phase_time = 0.0f;
     float phase_offset[4] = {0.f, 0.5f, 0.5f, 0.f};
     float stand_offset = TROT_DUTY;
@@ -125,13 +171,18 @@ class WalkState : public MotionState {
     alignas(32) static constexpr float BEZIER_HEIGHTS[12] = {0.0f, 0.0f, 0.9f, 0.9f, 0.9f, 0.9f,
                                                              0.9f, 1.1f, 1.1f, 1.1f, 0.0f, 0.0f};
 
-    // The swing's furthest reach along the stroke, in half strokes: its control points overshoot the stroke's ends, so
-    // it reaches 1.37. And the swing at SWING_SAMPLES + 1 phases: how far along the stroke, in half strokes, and how
-    // high, in step heights.
-    static constexpr float SWING_OVERSHOOT = bezierPeak(BEZIER_STEPS);
-    static constexpr int SWING_SAMPLES = 64;
-    static constexpr auto SWING_ALONG = bezierSamples<SWING_SAMPLES>(BEZIER_STEPS);
-    static constexpr auto SWING_LIFT = bezierSamples<SWING_SAMPLES>(BEZIER_HEIGHTS);
+    static constexpr Swing WALK_SWING = {bezierPeak(BEZIER_STEPS), bezierSamples<Swing::SAMPLES>(BEZIER_STEPS),
+                                         bezierSamples<Swing::SAMPLES>(BEZIER_HEIGHTS)};
+    static constexpr Swing CLIMB_SWING = climb::swing();
+
+    // The feet planted when AUTO changed the schedule mid-walk, until each has swung: how far each stands from its
+    // place in the new schedule, and the share of that a centred stick has left as it lets them slide home.
+    struct Carried {
+        std::array<bool, 4> feet {};
+        float offset[4][3] = {};
+        float share = 1;
+        CriticalDamper damper;
+    } carried;
 
     // Per variant, from its leg (configure): the squared distances from a leg's mount within which a foot is reachable
     // with the knee bent at least MIN_KNEE_BEND_DEG, and beyond which with it bent at most MAX_KNEE_BEND_DEG; and how
@@ -163,8 +214,9 @@ class WalkState : public MotionState {
         reach_in_sq = config.coxa * config.coxa + inner * inner;
         crawl_shift = 0;
         for (int leg = 0; leg < 4; leg++)
-            crawl_shift = std::max(crawl_shift, std::hypot(config.default_feet_positions[leg][0],
-                                                           config.default_feet_positions[leg][2]) / 3);
+            crawl_shift =
+                std::max(crawl_shift,
+                         std::hypot(config.default_feet_positions[leg][0], config.default_feet_positions[leg][2]) / 3);
     }
 
     void resetSmoothing() override {
@@ -194,11 +246,10 @@ class WalkState : public MotionState {
     }
 
     /**
-     * AUTO: the walk picks its gait from the command (selectAutoGait). It swaps the schedule only at a standstill on
-     * all four feet, since a swap reassigns every leg's phase, which mid-stride lifts a loaded foot or drops a swinging
-     * one; a command that leaves the band of the gait in force mid-walk brings the walk to a stop first, and it walks
-     * on in the other gait. A start waits AUTO_SETTLE_S, as a stick pushed from the centre passes through the crawl's
-     * band on its way.
+     * AUTO: the walk picks its gait from the command (selectAutoGait) and changes the schedule while it walks on, once
+     * every foot is down (swapWalking). The crawl waits until the stick has asked for it for AUTO_SETTLE_S, as a stick
+     * let go passes through its band on the way to the centre, and until the trot has slowed to the crawl's top speed.
+     * A start waits as long at a standstill, as a stick pushed from the centre passes through the crawl's band too.
      */
     void set_auto_gait(bool on) {
         auto_gait = on;
@@ -206,19 +257,26 @@ class WalkState : public MotionState {
     }
 
     /**
-     * The gait the app chose: taken at once while every foot is down and the stroke is zero, and otherwise, for the
-     * same reason as AUTO's swap, the walk comes to a stop on all four feet first, takes it and walks on. The gait in
-     * force chosen again keeps the step and drops a swap still waiting.
-     * Whichever way the trot was chosen, it centres the body and walks only once it is within TROT_CENTRED_M: the
-     * crawl leaves the body over three feet, and the trot's reach bound leaves no room for a shift.
+     * The gait the app chose: taken at once while every foot is down and the stroke is zero, and otherwise the walk
+     * comes to a stop on all four feet first, takes it and walks on: at the same stroke the trot walks 4.5 times as
+     * fast as the crawl, and a new schedule mid-stride lifts a loaded foot or drops a swinging one. The gait in force
+     * chosen again keeps the step and drops a swap still waiting. Whichever way the trot was chosen, it centres the
+     * body and walks only once it is within TROT_CENTRED_M: the crawl leaves the body over three feet, and the trot's
+     * reach bound leaves no room for a shift.
      */
     void select_gait(WALK_GAIT gait) {
+        if (climbing) {
+            gait_after_climb = gait;
+            return;
+        }
         requested_gait = gait;
         if (gait == mode || standsStill()) takeRequestedGait();
     }
-    static constexpr float AUTO_SETTLE_S = 0.25f, TROT_CENTRED_M = 0.001f;
-    /** The schedule the legs walk, also the one AUTO picked. */
+    static constexpr float AUTO_SETTLE_S = 0.25f, TROT_CENTRED_M = 0.001f, CARRIED_HOME_M = 0.0005f;
+    /** The schedule the legs walk, also the one AUTO picked; the climb is a crawl. */
     WALK_GAIT gait() const { return mode; }
+    /** Whether the walk climbs, which a client asks for with its sticks (CommandMsg::climb). */
+    bool climbs() const { return climbing; }
 
     /**
      * The gait's phase, 0 to 1, its steps after the command smoothing, and the share of the stroke and the step height
@@ -233,7 +291,7 @@ class WalkState : public MotionState {
     std::array<bool, 4> stance() const { return stanceAt(phase_time); }
 
     /** Whether the walk stands still: no stroke, and every foot down. It holds its phase from then on. */
-    bool standsStill() const { return !moving(gait_state) && !swinging(phase_time); }
+    bool standsStill() const { return !moving(gait_state) && !swinging(phase_time) && !carrying(); }
 
     // The period the stop is stepped ahead at, and the longest stop it follows: the host test's trots stop in 0.9 s.
     static constexpr float STOP_PREDICTION_DT_S = 0.02f;
@@ -245,7 +303,8 @@ class WalkState : public MotionState {
      * stepped ahead every STOP_PREDICTION_DT_S, and the odometry's fit of the feet on the floor gives the body's
      * motion. A planted foot slides home with the stroke as it eases out, and carries the body back with it; one that
      * lifts before the walk stands steps on. The stroke keeps within the length the legs' reach allows it now, as
-     * boundToReach() keeps one that eases out the way it points; the body's own shift, the crawl's sway, is left out.
+     * boundToReach() keeps one that eases out the way it points. The crawl's sway, which a stop leaves the body in, is
+     * taken as back at the centre, where STAND brings it.
      */
     BodyStep stopStep(const body_state_t &body) const {
         GaitDampers dampers = gait_dampers;
@@ -285,6 +344,8 @@ class WalkState : public MotionState {
                 phase = std::fmod(phase + dt * std::max(gait.step_velocity, 0.5f) * speed_factor, 1.0f);
             odometry.update(feet, planted());
         }
+        feet.xm = feet.zm = 0;
+        odometry.update(feet, planted());
         const OdometryEstimate &rest = odometry.estimate();
         return {rest.x, rest.y, rest.yaw};
     }
@@ -294,6 +355,10 @@ class WalkState : public MotionState {
      * moves the body max_step_length per stance, and turns it by about a radian.
      */
     float stanceRate(float s) const { return std::max(s, 0.5f) * speed_factor / stand_offset; }
+    /** The same for the walk this command asks: a climb goes at its own pace, also before the walk has taken it. */
+    float stanceRate(const CommandMsg &cmd) const {
+        return cmd.climb ? climb::SPEED * CRAWL_FACTOR / climb::DUTY : stanceRate(cmd.s);
+    }
 
     // The fastest the walk turns a joint: a quarter below the servos' limit, which follows their supply
     // (servo_output.h). The MG92B's ratings are unloaded; it slows under load, and the steps must not hit the servos'
@@ -367,10 +432,55 @@ class WalkState : public MotionState {
         if (changed) restartCycle();
     }
 
+    // Whether a foot still stands away from its spot since AUTO's swap.
+    bool carrying() const {
+        for (int leg = 0; leg < 4; leg++)
+            if (carried.feet[leg] && std::hypot(carried.offset[leg][0], carried.offset[leg][2]) > CARRIED_HOME_M)
+                return true;
+        return false;
+    }
+
     // Phase 0 has every foot of either gait down (no offset passes its duty), and no crawl shift is under way.
     void restartCycle() {
         phase_time = 0;
         shift_state = {};
+        carried = {};
+    }
+
+    void takeGait(WALK_GAIT gait) { gait == WALK_GAIT::CRAWL ? set_mode_crawl() : set_mode_trot(); }
+
+    // Into the climb or out of it, at a standstill as any gait chosen: its schedule is neither gait's.
+    void takeClimb() {
+        climbing = climb_asked;
+        if (climbing) {
+            gait_after_climb = requested_gait.value_or(mode);
+            requested_gait.reset();
+            set_mode_crawl(climb::DUTY, climb::ORDER);
+        } else {
+            takeGait(gait_after_climb);
+        }
+    }
+
+    // How far into its all-feet-down quarter the trot takes over from the crawl: long enough to centre most of the
+    // crawl's shift, while a longer wait leaves the body further ahead of the feet. In MuJoCo the Pico tips least so.
+    static constexpr float TROT_SWAP_LEAD = 0.1f;
+
+    /**
+     * Takes the other schedule while the body walks on. Every foot is down, and the cycle goes on where the diagonal
+     * about to lift lifts first in the new schedule too. The stroke changes by the gaits' pace, so the body keeps its
+     * speed, and each foot stays where it stands until its next swing takes it to its place in the new schedule.
+     */
+    void swapWalking(WALK_GAIT gait) {
+        const int lifting = getLegStates().next_swing;
+        const float pace = stanceRate(gait_state.step_velocity);
+        takeGait(gait);
+        phase_time = (lifting == 1 || lifting == 2 ? 0 : 0.5f) + (gait == WALK_GAIT::TROT ? TROT_SWAP_LEAD : 0);
+        const float stroke = pace / stanceRate(gait_state.step_velocity);
+        for (float *step :
+             {&gait_state.step_x, &gait_state.step_z, &gait_state.step_angle, &gait_dampers.step_x.velocity,
+              &gait_dampers.step_z.velocity, &gait_dampers.step_angle.velocity})
+            *step *= stroke;
+        carried.feet.fill(true);
     }
 
     void advance(body_state_t &body_state, float dt) {
@@ -381,17 +491,23 @@ class WalkState : public MotionState {
         }
         follow(body_dampers.psi, body_state.psi, target_body_state.psi, dt);
         followStepHeight(dt);
-        const float stroke = auto_gait && mode == WALK_GAIT::CRAWL ? AUTO_CRAWL_STROKE : 1;
+        const float stroke = autoStroke();
         follow(gait_dampers.step_x, gait_state.step_x, stroke * target_gait_state.step_x, dt);
         follow(gait_dampers.step_z, gait_state.step_z, stroke * target_gait_state.step_z, dt);
         gait_state.step_velocity = target_gait_state.step_velocity;
         follow(gait_dampers.step_angle, gait_state.step_angle, stroke * target_gait_state.step_angle, dt);
         follow(gait_dampers.step_depth, gait_state.step_depth, target_gait_state.step_depth, dt);
 
-        updatePhase(dt);
-        boundToReach(body_state.ym);
+        const std::array<bool, 4> was_down = stance();
+        const float walked = updatePhase(dt);
+        const std::array<bool, 4> down = stance();
+        for (int leg = 0; leg < 4; leg++)
+            if (!was_down[leg] && down[leg]) carried.feet[leg] = false;
+        boundToReach(body_state);
         updateBodyPosition(body_state, dt);
+        const body_state_t before = body_state;
         updateFeetPositions(body_state);
+        carryFeet(body_state, before, walked, dt);
     }
 
     // A new step height moves only the feet in the air: taken in one tick, it moved a raised foot by the whole change,
@@ -406,9 +522,11 @@ class WalkState : public MotionState {
     // A foot's stroke: the rigid-body velocity field at its stance position, the commanded translation plus the
     // rotational contribution omega x r about the body centre.
     std::array<float, 2> strokeOf(const gait_state_t &gait, const int index) const {
-        const float rx = kin->default_feet_positions[index][0];
-        const float rz = kin->default_feet_positions[index][2];
-        return {gait.step_x + gait.step_angle * -rz, gait.step_z + gait.step_angle * rx};
+        return strokeAt(gait, kin->default_feet_positions[index][0], kin->default_feet_positions[index][2]);
+    }
+
+    static std::array<float, 2> strokeAt(const gait_state_t &gait, const float x, const float z) {
+        return {gait.step_x + gait.step_angle * -z, gait.step_z + gait.step_angle * x};
     }
 
     std::array<bool, 4> stanceAt(float phase) const {
@@ -426,21 +544,23 @@ class WalkState : public MotionState {
      * The share of the commanded stroke and crawl shift, and the step height, that keep every foot of the stance and
      * the swing within reach at this body height: between the spheres about each mount that configure() derives, and
      * below the hip. The crawl's shift moves the mount by up to crawl_shift, any way.
-     * The stroke and the shift shrink together until every foot's path, up to SWING_OVERSHOOT half strokes either side
-     * of its default spot, keeps inside the outer sphere at the stance's dip. On a body so low that a foot right under
+     * The stroke and the shift shrink together until every foot's path, up to its swing's reach either side of its
+     * default spot, keeps inside the outer sphere at the stance's dip. On a body so low that a foot right under
      * its mount would be inside the inner sphere, they also shrink until the foot keeps from passing in under the
      * mount; no variant's lowest body is that low, and a body sinking past that height would cut a sideways stroke at
      * once.
-     * Then the step height drops until the swing, at each of its SWING_SAMPLES phases, keeps outside the inner sphere.
+     * Then the step height drops until the swing, at each of its samples, keeps outside the inner sphere.
      * That also keeps a foot that passes in under its mount more than a coxa below it, where the hip turns past 90
      * degrees. Against the inner sphere only the foot's sideways offset from the mount counts.
      * A command that fits is walked as given.
      */
-    void boundToReach(const float body_height) {
-        const float coxa = kin->coxa;
+    void boundToReach(const body_state_t &body_state) {
+        const Swing &swing = climbing ? CLIMB_SWING : WALK_SWING;
+        const float body_height = body_state.ym, coxa = kin->coxa;
         const float shift = mode == WALK_GAIT::CRAWL ? crawl_shift : 0;
+        const float centring = mode == WALK_GAIT::CRAWL ? 0 : std::hypot(body_state.xm, body_state.zm);
         const float deepest = body_height + gait_state.step_depth;
-        const float room = std::sqrt(std::max(0.f, reach_out_sq - deepest * deepest));
+        const float room = std::sqrt(std::max(0.f, reach_out_sq - deepest * deepest)) - centring;
         // The least sideways offset from the mount that keeps a foot on the ground outside the inner sphere.
         const float least_offset = std::sqrt(std::max(0.f, reach_in_sq - body_height * body_height));
         // Per leg, the half stroke and the share of it that points away from the body.
@@ -452,7 +572,7 @@ class WalkState : public MotionState {
             const float side = kin->default_feet_positions[leg][2] > 0 ? 1 : -1;
             half[leg] = stroke / 2;
             outward[leg] = stroke > 0 ? side * stroke_z / stroke : 0;
-            const float reach = SWING_OVERSHOOT * half[leg], sideways = std::fabs(outward[leg]);
+            const float reach = swing.reach * half[leg], sideways = std::fabs(outward[leg]);
             // The largest share k with sqrt(coxa^2 + 2 coxa sideways k reach + (k reach)^2) + k shift <= room.
             const float a = reach * reach - shift * shift, b = coxa * sideways * reach + room * shift;
             const float c = coxa * coxa - room * room;
@@ -460,20 +580,28 @@ class WalkState : public MotionState {
             if (c < 0 && (reach > 0 || shift > 0) && discriminant >= 0)
                 reach_scale = std::min(reach_scale, -c / (b + std::sqrt(discriminant)));
             const float inward = sideways * reach + shift;
-            if (least_offset > 0 && inward > 0)
-                reach_scale = std::min(reach_scale, (coxa - least_offset) / inward);
+            if (least_offset > 0 && inward > 0) reach_scale = std::min(reach_scale, (coxa - least_offset) / inward);
         }
         swing_height = gait_state.step_height;
         for (int leg = 0; leg < 4; leg++)
-            for (int sample = 1; sample < SWING_SAMPLES; sample++) {
-                const float offset =
-                    coxa + reach_scale * (half[leg] * SWING_ALONG[sample] * outward[leg] - shift);
+            for (int sample = 1; sample < Swing::SAMPLES; sample++) {
+                const float offset = coxa + reach_scale * (half[leg] * swing.along[sample] * outward[leg] - shift);
                 const float clear = std::sqrt(std::max(0.f, reach_in_sq - (offset > 0 ? offset * offset : 0)));
-                swing_height = std::min(swing_height, std::max(0.f, body_height - clear) / SWING_LIFT[sample]);
+                swing_height = swing.lift[sample] > 0
+                                   ? std::min(swing_height, std::max(0.f, body_height - clear) / swing.lift[sample])
+                                   : swing_height;
             }
     }
 
-    void handleCommand(const CommandMsg &cmd) override {
+    void handleCommand(const CommandMsg &sent) override {
+        climb_asked = sent.climb;
+        if (climb_asked != climbing && standsStill()) takeClimb();
+        CommandMsg cmd = sent;
+        if (climb_asked) {
+            cmd.h = climb::HEIGHT;
+            cmd.s = climb::SPEED;
+            cmd.s1 = climb::STEP_HEIGHT;
+        }
         target_body_state.ym = kin->min_body_height + cmd.h * kin->body_height_range;
         target_body_state.psi = cmd.ry * kin->max_pitch;
         target_gait_state.step_height = cmd.s1 * kin->max_step_height;
@@ -484,65 +612,79 @@ class WalkState : public MotionState {
         target_gait_state.step_depth = kin->default_step_depth;
     }
 
-    static inline bool isZero(float num) { return std::fabs(num) < 0.001; }
+    static inline bool isZero(float num) { return std::fabs(num) < 0.001f; }
 
     static bool moving(const gait_state_t &gait) {
         return !isZero(gait.step_x) || !isZero(gait.step_z) || !isZero(gait.step_angle);
     }
 
     void takeRequestedGait() {
-        if (*requested_gait == WALK_GAIT::CRAWL)
-            set_mode_crawl();
-        else
-            set_mode_trot();
+        takeGait(*requested_gait);
         requested_gait.reset();
     }
 
     // Whether the walk is held to a standstill this tick: for a gait chosen mid-stride (select_gait), by AUTO, or for a
     // trot's body to centre.
     bool holdsForGait(const body_state_t &body_state, float dt) {
+        if (climb_asked != climbing) {
+            if (!standsStill()) return true;
+            takeClimb();
+        }
         if (requested_gait) {
             if (!standsStill()) return true;
             takeRequestedGait();
         }
-        return auto_gait ? autoHolds(body_state, dt) : offCentreForTrot(body_state);
+        return auto_gait && !climbing ? autoHolds(body_state, dt) : offCentreForTrot(body_state);
     }
 
     bool offCentreForTrot(const body_state_t &body_state) const {
         return mode == WALK_GAIT::TROT && std::hypot(body_state.xm, body_state.zm) > TROT_CENTRED_M;
     }
 
-    // Whether AUTO holds the walk to a standstill this tick (set_auto_gait), swapping the schedule once it stands.
-    // The new schedule restarts the cycle (schedule), and a foot stands on its own spot while the stroke is zero.
+    // The larger of the stroke and the turn, as a share of a full stick's.
+    float demandOf(const gait_state_t &gait) const {
+        return std::max(std::hypot(gait.step_x, gait.step_z) / kin->max_step_length, std::fabs(gait.step_angle));
+    }
+
+    // The stroke AUTO walks per stroke the stick asks: the crawl's (AUTO_CRAWL_STROKE) up to its full one, while a
+    // stick that asks for the trot waits for the swap.
+    float autoStroke() const {
+        if (!auto_gait || climbing || mode != WALK_GAIT::CRAWL) return 1;
+        return AUTO_CRAWL_STROKE *
+               std::min(1.f, AUTO_CRAWL_MAX / std::max(demandOf(target_gait_state), AUTO_CRAWL_MAX));
+    }
+
+    // Whether AUTO holds the walk to a standstill this tick (set_auto_gait), swapping the schedule where it may.
     bool autoHolds(const body_state_t &body_state, float dt) {
-        const float demand =
-            std::max(std::hypot(target_gait_state.step_x, target_gait_state.step_z) / kin->max_step_length,
-                     std::fabs(target_gait_state.step_angle));
+        const float demand = demandOf(target_gait_state);
         if (demand == 0) {
             auto_settled_s = 0;
             return false;
         }
         const WALK_GAIT next = selectAutoGait(demand, mode);
-        if (!standsStill()) return next != mode;
-        if (auto_settled_s < AUTO_SETTLE_S) {
+        const bool settled = auto_settled_s >= AUTO_SETTLE_S;
+        if (!standsStill()) {
+            auto_settled_s = next == WALK_GAIT::CRAWL && next != mode ? auto_settled_s + dt : 0;
+            const bool ready = next == WALK_GAIT::TROT || (settled && demandOf(gait_state) <= AUTO_CRAWL_MAX);
+            if (next != mode && ready && !swinging(phase_time)) swapWalking(next);
+            return false;
+        }
+        if (!settled) {
             auto_settled_s += dt;
             return true;
         }
-        if (next != mode) {
-            if (next == WALK_GAIT::CRAWL)
-                set_mode_crawl();
-            else
-                set_mode_trot();
-        }
+        if (next != mode) takeGait(next);
         return offCentreForTrot(body_state);
     }
 
     // A stopped walk holds its phase once every foot is down; a foot still in the air lands along the rest of its
     // swing first, where resetting the phase dropped it from its full height in one tick.
-    void updatePhase(float dt) {
-        if (standsStill()) return;
-        const float velocity = std::max(gait_state.step_velocity, 0.5f);
-        phase_time = std::fmod(phase_time + dt * velocity * speed_factor, 1.0f);
+    // Returns the share of the cycle it went on by.
+    float updatePhase(float dt) {
+        if (standsStill()) return 0;
+        const float walked = dt * std::max(gait_state.step_velocity, 0.5f) * speed_factor;
+        phase_time = std::fmod(phase_time + walked, 1.0f);
+        return walked;
     }
 
     LegStates getLegStates() {
@@ -617,7 +759,7 @@ class WalkState : public MotionState {
                 shift_state.start_z = body_state.zm;
 
                 auto target = stanceCentroid(leg_states);
-                shift_state.target_x = target[0];
+                shift_state.target_x = climbing ? climb::SHIFT_ALONG * target[0] + climbLean() : target[0];
                 shift_state.target_z = target[2];
 
                 shift_state.start_time = leg_states.time_to_lift;
@@ -632,9 +774,11 @@ class WalkState : public MotionState {
         }
     }
 
-    static float smoothstep01(float t) {
-        const float x = std::clamp(t, 0.f, 1.f);
-        return x * x * (3.f - 2.f * x);
+    // How far ahead the climbing body leans, all of it from half a stick on: the feet on the step would otherwise tip
+    // it back off it.
+    float climbLean() const {
+        const float ahead = std::clamp(gait_state.step_x / (0.5f * kin->max_step_length), 0.f, 1.f);
+        return climb::LEAN * kin->default_feet_positions[0][0] * ahead;
     }
 
     void updateFeetPositions(body_state_t &body_state) {
@@ -653,12 +797,67 @@ class WalkState : public MotionState {
             swingController(body_state, index, (leg_phase - stand_offset) / (1.f - stand_offset));
     }
 
+    // The feet still planted since AUTO's swap move with the ground, from where they stood `before`, and swing from
+    // there to their places in the schedule.
+    void carryFeet(body_state_t &body_state, const body_state_t &before, float walked, float dt) {
+        const float held = carried.share;
+        if (demandOf(target_gait_state) > 0) {
+            carried.share = 1;
+            carried.damper = {};
+        } else {
+            follow(carried.damper, carried.share, 0, dt);
+            if (carried.share < 0.01f) carried = {};
+        }
+        const std::array<bool, 4> down = stance();
+        for (int leg = 0; leg < 4; leg++) {
+            if (!carried.feet[leg]) continue;
+            float *foot = body_state.feet[leg], *offset = carried.offset[leg];
+            float left = 1;
+            if (down[leg]) {
+                const auto [stroke_x, stroke_z] = strokeAt(gait_state, before.feet[leg][0], before.feet[leg][2]);
+                const float swept = reach_scale * walked / stand_offset;
+                const float slid = carried.share / held;
+                offset[0] = slid * (before.feet[leg][0] - swept * stroke_x - foot[0]);
+                offset[1] = std::exp(-smoothing_omega * dt) * (before.feet[leg][1] - foot[1]);
+                offset[2] = slid * (before.feet[leg][2] - swept * stroke_z - foot[2]);
+            } else {
+                left -=
+                    smoothstep01((std::fmod(phase_time + phase_offset[leg], 1.0f) - stand_offset) / (1 - stand_offset));
+            }
+            carryFoot(body_state, leg, left);
+        }
+    }
+
+    // Moves a foot by the share left of its carried offset. One that would trail out of the leg's reach is dragged
+    // along at the edge of it until it lifts.
+    void carryFoot(body_state_t &body_state, const int index, const float left) {
+        float *foot = body_state.feet[index], *offset = carried.offset[index];
+        foot[1] += left * offset[1];
+        const float side = kin->default_feet_positions[index][2] > 0 ? 1 : -1;
+        const float down = body_state.ym + kin->default_feet_positions[index][1] - foot[1];
+        const float x = foot[0] - kin->default_feet_positions[index][0] - body_state.xm;
+        const float z = foot[2] - kin->default_feet_positions[index][2] - body_state.zm + side * kin->coxa;
+        const float dx = left * offset[0], dz = left * offset[2];
+        // The largest share k of the offset with (x + k dx)^2 + (z + k dz)^2 + down^2 <= reach_out_sq.
+        const float a = dx * dx + dz * dz, b = x * dx + z * dz, c = x * x + z * z + down * down - reach_out_sq;
+        if (a + 2 * b + c > 0) {
+            const float k = a > 0 && c < 0 ? (std::sqrt(b * b - a * c) - b) / a : 0;
+            offset[0] *= k;
+            offset[2] *= k;
+            foot[0] += k * dx;
+            foot[2] += k * dz;
+            return;
+        }
+        foot[0] += dx;
+        foot[2] += dz;
+    }
+
     void standController(body_state_t &body_state, const int index, const float phase) {
         controller(index, body_state, phase, stanceCurve, &gait_state.step_depth);
     }
 
     void swingController(body_state_t &body_state, const int index, const float phase) {
-        controller(index, body_state, phase, bezierCurve, &swing_height);
+        controller(index, body_state, phase, climbing ? climbCurve : bezierCurve, &swing_height);
     }
 
     void controller(const int index, body_state_t &body_state, const float phase,
@@ -672,9 +871,7 @@ class WalkState : public MotionState {
 
         curve(stroke * 0.5f, std::atan2(stroke_z, stroke_x), arg, phase, delta);
 
-        body_state.feet[index][0] += delta[0];
-        body_state.feet[index][1] += delta[1];
-        body_state.feet[index][2] += delta[2];
+        for (int axis = 0; axis < 3; axis++) body_state.feet[index][axis] += delta[axis];
     }
 
     static void stanceCurve(const float length, const float angle, const float *depth, const float phase,
@@ -683,7 +880,15 @@ class WalkState : public MotionState {
         point[0] += step * std::cos(angle);
         point[2] += step * std::sin(angle);
         // Deepest mid-stance and level at both ends, along the stroke whatever its direction.
-        if (length != 0.0f) point[1] = -*depth * std::cos((M_PI * step) / (2.f * length));
+        if (length != 0.0f) point[1] = -*depth * std::cos((float)M_PI * step / (2.f * length));
+    }
+
+    static void climbCurve(const float length, const float angle, const float *height, const float phase,
+                           float *point) {
+        const auto [along, lift] = climb::swingAt(phase);
+        point[0] += along * length * std::cos(angle);
+        point[1] += lift * *height;
+        point[2] += along * length * std::sin(angle);
     }
 
     static void bezierCurve(const float length, const float angle, const float *height, const float phase,

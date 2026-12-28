@@ -8,7 +8,7 @@
 /** ICM-20948 accelerometer and gyro, with its AK09916 compass reached through bypass. */
 class ICM20948Driver final : public ImuDriver {
   public:
-    static constexpr uint8_t ADDRESSES[] = {0x68, 0x69};  // AD0 low or high; breakouts differ
+    static constexpr uint8_t ADDRESSES[] = {0x68, 0x69}; // AD0 low or high; breakouts differ
     static constexpr uint8_t AK09916_ADDR = 0x0C;
     static constexpr float ACCEL_LSB_PER_G = 8192.0f;
     static constexpr float GYRO_LSB_PER_DPS = 65.5f;
@@ -19,34 +19,34 @@ class ICM20948Driver final : public ImuDriver {
 
     bool begin() override {
         if (!findChip()) return false;
-        writeReg(_addr, REG_PWR_MGMT_1, 0x80);  // reset
+        writeReg(_addr, REG_PWR_MGMT_1, 0x80); // reset
         sleepAtLeastMs(100);
         selectBank(0);
-        writeReg(_addr, REG_PWR_MGMT_1, 0x01);  // awake, best available clock
-        writeReg(_addr, REG_PWR_MGMT_2, 0x00);  // accelerometer and gyro on
+        writeReg(_addr, REG_PWR_MGMT_1, 0x01); // awake, best available clock
+        writeReg(_addr, REG_PWR_MGMT_2, 0x00); // accelerometer and gyro on
         selectBank(2);
-        writeReg(_addr, REG_GYRO_SMPLRT_DIV, 4);       // 1.1 kHz / 5 = 220 Hz
-        writeReg(_addr, REG_GYRO_CONFIG_1, 0x1B);      // low-pass config 3, +-500 deg/s, low-pass on
+        writeReg(_addr, REG_GYRO_SMPLRT_DIV, 4);  // 1.1 kHz / 5 = 220 Hz
+        writeReg(_addr, REG_GYRO_CONFIG_1, 0x1B); // low-pass config 3, +-500 deg/s, low-pass on
         writeReg(_addr, REG_ACCEL_SMPLRT_DIV_1, 0);
-        writeReg(_addr, REG_ACCEL_SMPLRT_DIV_2, 4);    // 1.125 kHz / 5 = 225 Hz
-        writeReg(_addr, REG_ACCEL_CONFIG, 0x1B);       // low-pass config 3, +-4 g, low-pass on
+        writeReg(_addr, REG_ACCEL_SMPLRT_DIV_2, 4); // 1.125 kHz / 5 = 225 Hz
+        writeReg(_addr, REG_ACCEL_CONFIG, 0x1B);    // low-pass config 3, +-4 g, low-pass on
         selectBank(0);
-        writeReg(_addr, REG_USER_CTRL, 0x00);          // own I2C master off, which bypass needs
-        writeReg(_addr, REG_INT_PIN_CFG, 0x02);        // bypass: the AK09916 appears on the main bus
-        sleepAtLeastMs(50);                            // past the gyro's start-up time, as on the MPU6050
+        writeReg(_addr, REG_USER_CTRL, 0x00);   // own I2C master off, which bypass needs
+        writeReg(_addr, REG_INT_PIN_CFG, 0x02); // bypass: the AK09916 appears on the main bus
+        sleepAtLeastMs(50);                     // past the gyro's start-up time, as on the MPU6050
         _hasCompass = readReg(AK09916_ADDR, AK_WIA2) == 0x09;
         if (!_hasCompass) {
             ESP_LOGW("ICM20948", "The AK09916 compass did not answer; running without it");
             return true;
         }
-        writeReg(AK09916_ADDR, AK_CNTL3, 0x01);        // soft reset
+        writeReg(AK09916_ADDR, AK_CNTL3, 0x01); // soft reset
         sleepAtLeastMs(10);
-        writeReg(AK09916_ADDR, AK_CNTL2, 0x08);        // continuous measurement mode 4, 100 Hz
+        writeReg(AK09916_ADDR, AK_CNTL2, 0x08); // continuous measurement mode 4, 100 Hz
         return true;
     }
 
     bool read(RawImu &raw) override {
-        uint8_t b[14];  // accel x, y, z; gyro x, y, z; temperature
+        uint8_t b[14]; // accel x, y, z; gyro x, y, z; temperature
         if (I2CBus::instance().readReg(_addr, REG_ACCEL_XOUT_H, b, sizeof(b)) != ESP_OK) return false;
         for (int axis = 0; axis < 3; axis++) {
             raw.accel[axis] = bigEndian(b, axis * 2) / ACCEL_LSB_PER_G * STANDARD_GRAVITY;
@@ -97,12 +97,12 @@ class ICM20948Driver final : public ImuDriver {
     bool readCompass(Vec3 &microtesla) {
         uint8_t status = 0;
         if (I2CBus::instance().readReg(AK09916_ADDR, AK_ST1, &status, 1) != ESP_OK || !(status & 0x01)) return false;
-        uint8_t b[8];  // x, y, z little-endian, a dummy byte, ST2
+        uint8_t b[8]; // x, y, z little-endian, a dummy byte, ST2
         if (I2CBus::instance().readReg(AK09916_ADDR, AK_HXL, b, sizeof(b)) != ESP_OK) return false;
         if (b[7] & 0x08) return false;
         for (int axis = 0; axis < 3; axis++)
-            microtesla[axis] = static_cast<int16_t>(b[axis * 2] | (b[axis * 2 + 1] << 8)) * MICROTESLA_PER_LSB *
-                               AK_TO_ACCEL[axis];
+            microtesla[axis] =
+                static_cast<int16_t>(b[axis * 2] | (b[axis * 2 + 1] << 8)) * MICROTESLA_PER_LSB * AK_TO_ACCEL[axis];
         return true;
     }
 

@@ -21,14 +21,21 @@ void MotionService::begin() {
 #if WALK_NN_POLICY
     walkNNVerified = WalkNNState::verifyPolicy();
 #endif
-    if (!config) return;
-    body_state.ym = config->default_body_height;
+}
+
+// Where a robot that takes its legs up starts from: limp, it sank to the floor whatever pose it last held.
+void MotionService::layBodyToRest() {
+    body_state = {};
+    body_state.ym = config->min_body_height;
     body_state.updateFeet(config->default_feet_positions);
 }
 
 void MotionService::setState(MotionState* newState) {
+    releaseHeading();
     if (state) {
         state->end();
+    } else if (newState) {
+        layBodyToRest();
     }
     state = newState;
     if (state) {
@@ -36,7 +43,7 @@ void MotionService::setState(MotionState* newState) {
         state->begin();
         // At the height and with the sticks a client last sent, which a client that sends them only once the robot
         // reports the mode would otherwise see the body leave for the state's own until they came.
-        if (commandRxUs) state->handleCommand(command);
+        if (commandRxUs) steer();
     }
 }
 
@@ -70,7 +77,7 @@ void MotionService::applyMail(const MotionInbox::Mail& mail) {
         }
         commandRxUs = mail.inputAtUs;
         linkLostNow = false;
-        if (state) state->handleCommand(command);
+        steer();
     }
     // The dead-man stop guards the app's input; a goal is the robot's own, and stops on its own terms.
     if (mail.linkLost) {
@@ -83,6 +90,7 @@ void MotionService::applyMail(const MotionInbox::Mail& mail) {
 // From STAND or WALK, into the walk; the socket's task checked the mode, and one that came since wins.
 void MotionService::startGoal(const Goal& next, uint32_t id) {
     cancelGoal();
+    releaseHeading();
     goalId = id;
     const socket_message_ModesEnum mode = currentMode.load();
     const bool walkable = mode == socket_message_ModesEnum_STAND || mode == socket_message_ModesEnum_WALK;
@@ -96,7 +104,7 @@ void MotionService::startGoal(const Goal& next, uint32_t id) {
     // A goal slows its stick near the target, which AUTO would answer with a stop and the crawl: it keeps the gait it
     // starts in, whose pace its timeout is reckoned at.
     walkState.set_auto_gait(false);
-    const float rate = walkState.stanceRate(command.s);
+    const float rate = walkState.stanceRate(command);
     goal.start(next, walkable ? config->max_step_length * rate : 1, rate);
     if (walkable)
         driveGoal({}, 0);
@@ -116,13 +124,33 @@ void MotionService::driveGoal(const BodyStep& step, float dt) {
         command.ly = sticks.forward;
         command.rx = sticks.turn;
         command.ry = 0;
-        if (state) state->handleCommand(command);
+        steer();
     } else {
         if (goal.state() == GoalState::REACHED) setMode(socket_message_ModesEnum_STAND);
         centreSticks();
         resumeAutoGait();
     }
     recordGoalStatus();
+}
+
+// Gives the state the command in force, the held heading's turn stick in place of the client's centred one.
+void MotionService::steer() {
+    if (!state) return;
+    CommandMsg sticks = command;
+    sticks.rx += headingStick;
+    state->handleCommand(sticks);
+}
+
+void MotionService::releaseHeading() {
+    headingHold.release();
+    headingStick = 0;
+}
+
+// A goal holds its own heading, and the learned walk takes the sticks as the velocity it was trained on.
+void MotionService::holdHeading(const BodyStep& step, float dt) {
+    const bool asked = command.holdHeading && state == &walkState;
+    const float turn = headingHold.update(command.lx, command.ly, command.rx, asked, step.turn, dt);
+    if (std::exchange(headingStick, turn) != turn) steer();
 }
 
 void MotionService::cancelGoal() {
@@ -137,7 +165,7 @@ void MotionService::resumeAutoGait() { walkState.set_auto_gait(currentGait.load(
 
 void MotionService::centreSticks() {
     command.lx = command.ly = command.rx = command.ry = 0;
-    if (state) state->handleCommand(command);
+    steer();
 }
 
 void MotionService::recordGoalStatus() {
@@ -157,7 +185,7 @@ void MotionService::switchVariant(KinematicsVariant variant) {
 
 void MotionService::stopLocomotion() {
     command.lx = command.ly = command.rx = command.ry = command.s = 0;
-    if (state) state->handleCommand(command);
+    steer();
     ESP_LOGW("MotionService", "Control link lost - locomotion stopped");
 }
 
@@ -192,7 +220,7 @@ void MotionService::setMode(socket_message_ModesEnum modeData) {
 }
 
 // The legs must be under power: a deactivated robot refuses, which the socket's task reports before posting.
-void MotionService::startAnimation(const MotionInbox::Play &play) {
+void MotionService::startAnimation(const MotionInbox::Play& play) {
     if (!state) {
         ESP_LOGW("MotionService", "Deactivated - clip %s refused", play.clip->name);
         return;
@@ -204,7 +232,7 @@ void MotionService::startAnimation(const MotionInbox::Play &play) {
 // From STAND, or held already: a pose asked for in another mode, or after a mode asked for while one was held, is
 // dropped, so a pose on its way never pulls the legs out of a mode the robot was put in. A clip that plays, or a pose
 // on its way home, keeps the legs.
-void MotionService::holdPose(const anim::Pose &pose) {
+void MotionService::holdPose(const anim::Pose& pose) {
     if (state != &animateState && currentMode.load() != socket_message_ModesEnum_STAND) {
         ESP_LOGW("MotionService", "Mode %d - pose refused", static_cast<int>(currentMode.load()));
         return;
@@ -297,6 +325,8 @@ bool MotionService::update(const ImuSample& imu, gesture_t gesture) {
 
 bool MotionService::advance(const ImuSample& imu, gesture_t gesture, int64_t now) {
     lastImuValid = imu.valid;
+    const float dt = (now - lastUpdate) / 1000000.0f;
+    lastUpdate = now;
     applyMail(inbox.take(now / 1000));
     handleGestures(gesture);
     if (!state) return false;
@@ -306,8 +336,10 @@ bool MotionService::advance(const ImuSample& imu, gesture_t gesture, int64_t now
         setMode(socket_message_ModesEnum_DEACTIVATED);
         return false;
     }
-    float dt = (now - lastUpdate) / 1000000.0f;
-    lastUpdate = now;
+    if (heldStill) {
+        kinematics->calculate_inverse_kinematics(body_state, new_angles);
+        return update_angles(new_angles, angles);
+    }
     int64_t lapStart = esp_timer_get_time();
     const auto lap = [&lapStart] {
         const int64_t at = esp_timer_get_time();
@@ -336,6 +368,8 @@ bool MotionService::advance(const ImuSample& imu, gesture_t gesture, int64_t now
         if (goal.running()) {
             driveGoal(step, dt);
             lastTiming.goalUs = lap();
+        } else {
+            holdHeading(step, dt);
         }
         if (!state->jointAngles(new_angles)) kinematics->calculate_inverse_kinematics(body_state, new_angles);
     }

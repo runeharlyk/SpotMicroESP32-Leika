@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { flushSync, mount, unmount } from 'svelte'
 import { get } from 'svelte/store'
 import { BufferGeometry, Mesh, MeshBasicMaterial } from 'three'
 import { simulation } from '../../src/lib/stores/drive'
+import { loadMotion } from '../../src/lib/simulation/firmware/motion'
 
 // The view's heavy parts are stubbed: WebGL (the scene builder), the 10 MB engine download and
 // the model loader. What remains is the view's own lifecycle, which is what this test is about.
@@ -114,6 +115,9 @@ async function mountView() {
 }
 
 describe('SimulationView', () => {
+    // Loaded once per page: from here on a controller is there as soon as it is asked for.
+    beforeAll(loadMotion)
+
     beforeEach(() => {
         created.length = 0
         loads.length = 0

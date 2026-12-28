@@ -32,8 +32,9 @@ already_compressed_ext = {
 
 
 # The robot-served app is built without the 3D view (PUBLIC_EMBEDDED_BUILD), so no model is ever
-# read from flash; only the hosted web app loads them.
-MODEL_FILES = [
+# read from flash; only the hosted web app loads them, and only it can be installed.
+HOSTED_ONLY_FILES = [
+    "service-worker.js", "logo192.png",
     "spot_micro.urdf.xacro", "stl.zip", "yertle.URDF", "URDF.zip", "URDF/", "spot_pico.urdf", "spot_pico.zip",
     "spot_pico_scene.xml", "sim_spot_micro.xml", "sim_yertle.xml", "sim_yertle_meshes.zip",
 ]
@@ -90,7 +91,7 @@ def encode_asset_data(path):
 
 
 def write_header():
-    exclude = MODEL_FILES
+    exclude = HOSTED_ONLY_FILES
     assets = []
     for p in sorted(Path(build_dir).rglob("*.*"), key=lambda x: x.relative_to(build_dir).as_posix()):
         rel_path = p.relative_to(build_dir).as_posix()

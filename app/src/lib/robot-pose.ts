@@ -7,7 +7,7 @@ import { jointTargets } from '$lib/simulation/controllers'
 import { JOINT_MAPS } from '$lib/simulation/robots'
 import { kinConfig, type Variant } from '$lib/simulation/firmware/kin-config'
 import { BodyState, DEG2RAD_F, inverseKinematics } from '$lib/simulation/firmware/kinematics'
-import { DIR } from '$lib/simulation/firmware/motion'
+import { DIR } from '$lib/simulation/firmware/kinematics'
 
 /** A model's joint values (rad), by joint name. */
 export type JointValues = Record<string, number>

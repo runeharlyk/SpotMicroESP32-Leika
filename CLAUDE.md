@@ -33,6 +33,7 @@ App (from `app/`):
 
 ```sh
 pnpm install && pnpm proto
+pnpm motion              # the firmware's motion code as WebAssembly; dev, build and vitest run it, and it needs Emscripten
 pnpm dev                 # Vite on port 5173
 pnpm check               # svelte-check
 pnpm exec vitest run     # unit tests once (pnpm test:unit watches)
@@ -48,8 +49,9 @@ uv run pytest -q
 
 ## Things that must stay in sync
 
-- The firmware's gait and kinematics have two ports: TypeScript in `app/src/lib/simulation/firmware/` (the app's simulation) and NumPy in `simulation/src/robot/firmware_gait.py`.
+- The firmware's gait has one port, NumPy in `simulation/src/robot/firmware_gait.py` (the training environment), and its kinematics a second, TypeScript in `app/src/lib/simulation/firmware/kinematics.ts` (the previews and calibration).
   Both are pinned to traces the firmware itself produces (`esp32/test/host/export_firmware_traces.py`, run in `firmware-port-tests.yml`); change the motion code and regenerate the traces in the same change.
+  The simulated robots have no port: they build and run `esp32/src/motion.cpp` itself through `esp32/test/host/motion_api.cpp`, the Python client's as a shared library and the app's as WebAssembly (`pnpm motion`).
 - Enums and message tags cross the wire by number, and the app on Pages may meet older firmware: never renumber or reuse a tag; retire it with `reserved` in `message.proto`.
 - Every server-to-client topic of the `Message` oneof is listed with its kind, state or stream, in `platform_shared/topics.json`; the firmware's table (`esp32/include/communication/topics.h`) and the app's (`app/src/lib/transport/topics.ts`) are tested against it, and a state topic needs a snapshot in `main.cpp`'s `TOPICS` and in the virtual robot's.
 - The variant dimensions exist in the firmware (`KIN_CONFIG_*` in `esp32/include/kinematics.h`) and the app (`app/src/lib/kinematics-variants.ts`); a unit test compares them.
@@ -67,5 +69,5 @@ uv run pytest -q
 ## Conventions
 
 - Commit messages are one line, a gitmoji and a present-tense verb: `✨ Adds ...`, `🐛 Fixes ...`.
-- C++ formatting follows `esp32/.clang-format`; the app follows Prettier and ESLint.
+- C++ formatting follows `esp32/.clang-format`, checked in CI with clang-format 18.1.8; the app follows Prettier and ESLint.
 - Tests run in CI per part: `firmware-port-tests.yml`, `frontend-tests.yml`, `simulation-tests.yml`, `proto-build.yml`, `embedded-build.yml`.

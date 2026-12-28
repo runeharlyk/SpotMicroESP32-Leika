@@ -6,7 +6,8 @@
 #include <iterator>
 #include <optional>
 
-/** What one frame of the handheld controller asks of the robot, posted to the motion inbox as the app's messages are. */
+/** What one frame of the handheld controller asks of the robot, posted to the motion inbox as the app's messages are.
+ */
 struct ControllerActions {
     std::optional<socket_message_ControllerData> input;
     std::optional<socket_message_ModesEnum> mode;
@@ -65,8 +66,8 @@ class HandheldController {
         }
         if (rising & BTN_LEFT) actions.mode = nextMode(mode);
         if ((rising & BTN_RIGHT) && !inStand)
-            actions.gait = gait == socket_message_WalkGaits_TROT ? socket_message_WalkGaits_CRAWL
-                                                                 : socket_message_WalkGaits_TROT;
+            actions.gait =
+                gait == socket_message_WalkGaits_TROT ? socket_message_WalkGaits_CRAWL : socket_message_WalkGaits_TROT;
         return actions;
     }
 

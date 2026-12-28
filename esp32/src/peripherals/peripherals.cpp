@@ -137,8 +137,10 @@ void Peripherals::probePower(const PowerOptions &options) {
     bool detected, active = false;
     beginTransaction();
     _ina.setAddress(options.address);
-    if (options.disabled) detected = _ina.identify();
-    else active = detected = _ina.begin(options.shuntOhms, options.maxCurrentA);
+    if (options.disabled)
+        detected = _ina.identify();
+    else
+        active = detected = _ina.begin(options.shuntOhms, options.maxCurrentA);
     endTransaction();
     _probedPower = options;
     if (!active) {
@@ -266,7 +268,9 @@ void Peripherals::readImu() {
 // Only the IMU part: the whole settings are 1.8 KB, too much for the sensor task's stack.
 ImuConfig Peripherals::imuConfig() const {
     ImuConfig config;
-    read([&config](const PeripheralsConfiguration &settings) { config = imuConfigFrom(effectiveImuSettings(settings)); });
+    read([&config](const PeripheralsConfiguration &settings) {
+        config = imuConfigFrom(effectiveImuSettings(settings));
+    });
     return config;
 }
 

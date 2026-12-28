@@ -39,14 +39,143 @@ static void wireReversed(ServoController &controller) {
     });
 }
 
+// One 10 ms control tick: the controller's write, as the control task makes it.
+static ServoWrite tick(ServoController &controller) {
+    fake_timer::nowUs += 10000;
+    return controller.update(0.01f);
+}
+
+// Ticks until every servo is switched on and has had time for its jump.
+static void startUp(ServoController &controller) {
+    for (int i = 0; i < 300 && (tick(controller), controller.startingUp()); i++) {
+    }
+}
+
+static int drivenChannels() {
+    int driven = 0;
+    for (uint32_t channel = 0; channel < 16; channel++) driven += offCount(channel) != 0 && !fullyOff(channel);
+    return driven;
+}
+
+// A limp servo starts from an unknown angle at its stall current: twelve at once would pull the supply down. The hips
+// go first, then the femurs, and the knees, which push the body up, last.
+static void limpServosAreSwitchedOnOneAfterAnother() {
+    fake_i2c::reset();
+    I2CBus::instance().begin(21, 22);
+    static ServoController controller;
+    wireReversed(controller);
+    float targets[12];
+    const float stance[3] = {20, -40, 60};
+    for (int i = 0; i < 12; i++) targets[i] = stance[i % 3] * JOINT_DIRECTION[i];
+    controller.setAngles(targets);
+    CHECK(!controller.startingUp());
+    controller.activate();
+    CHECK(controller.startingUp());
+    int driven = 0, ticks = 0, lastOn = 0;
+    for (; controller.startingUp() && ticks < 300; ticks++) {
+        CHECK(tick(controller).ok);
+        const int now = drivenChannels();
+        CHECK(now == driven || now == driven + 1);
+        if (now > driven) {
+            CHECK(driven == 0 || ticks - lastOn >= 9);
+            lastOn = ticks;
+        }
+        driven = now;
+        const auto kindDriven = [](int kind) {
+            int count = 0;
+            for (int leg = 0; leg < 4; leg++) count += !fullyOff(REVERSED[leg * 3 + kind]);
+            return count;
+        };
+        if (kindDriven(1)) CHECK(kindDriven(0) == 4);
+        if (kindDriven(2)) CHECK(kindDriven(1) == 4);
+    }
+    CHECK(driven == 12);
+    CHECK(ticks < 200);
+    // Each went straight to its target: slewing from a made-up angle would send it there first.
+    for (int i = 0; i < 12; i++) CHECK(std::fabs(controller.outputAngles()[i] - targets[i]) < 1e-3f);
+    // An awake robot that takes another mode does not go limp for it.
+    controller.activate();
+    CHECK(!controller.startingUp());
+    CHECK(tick(controller).ok && drivenChannels() == 12);
+    I2CBus::instance().end();
+}
+
+// A controller without its servo board still says when the servos would be on, as the motion waits for it.
+static void aMissingBoardDoesNotHoldTheStartUp() {
+    fake_i2c::reset();
+    I2CBus::instance().begin(21, 22);
+    static ServoController controller;
+    wireReversed(controller);
+    fake_i2c::absent = {0x40};
+    controller.activate();
+    for (int i = 0; i < 200; i++) tick(controller);
+    CHECK(!controller.startingUp());
+    I2CBus::instance().end();
+}
+
+// Still is when no servo was asked to move for a second; a stand that levels itself moves by a count or two.
+static void theRobotIsStillOnceNoServoHasMovedForASecond() {
+    fake_i2c::reset();
+    I2CBus::instance().begin(21, 22);
+    static ServoController controller;
+    wireReversed(controller);
+    const auto hold = [&](float femur, int ticks) {
+        float targets[12];
+        const float stance[3] = {0, femur, 60};
+        for (int i = 0; i < 12; i++) targets[i] = stance[i % 3] * JOINT_DIRECTION[i];
+        controller.setAngles(targets);
+        for (int i = 0; i < ticks; i++) tick(controller);
+    };
+    CHECK(controller.still());
+    controller.activate();
+    CHECK(!controller.still());
+    hold(-40, 300);
+    CHECK(controller.still());
+    hold(-39, 1);
+    CHECK(controller.still());
+    hold(-30, 1);
+    CHECK(!controller.still());
+    hold(-30, 90);
+    CHECK(!controller.still());
+    hold(-30, 20);
+    CHECK(controller.still());
+    // A slow lift, a tenth of a degree a tick.
+    for (int i = 0; i < 300; i++) hold(-30 + 0.1f * i, 1);
+    CHECK(!controller.still());
+    controller.deactivate();
+    CHECK(controller.still());
+    I2CBus::instance().end();
+}
+
+// The servo page's "all servos" centres limp servos the same way, and moves driven ones together.
+static void allLimpServosAreCentredOneAfterAnother() {
+    fake_i2c::reset();
+    I2CBus::instance().begin(21, 22);
+    static ServoController controller;
+    wireReversed(controller);
+    controller.activate(SERVO_CONTROL_STATE::PWM);
+    controller.setServoPWM(-1, 300);
+    tick(controller);
+    CHECK(drivenChannels() == 1);
+    int ticks = 1;
+    for (; drivenChannels() < 12 && ticks < 300; ticks++) tick(controller);
+    CHECK(ticks > 100 && ticks < 120);
+    controller.setServoPWM(-1, 310);
+    tick(controller);
+    for (uint32_t channel = 4; channel < 16; channel++) CHECK(offCount(channel) == 310);
+    I2CBus::instance().end();
+}
+
 static void allServosMeansEveryMappedChannel() {
     fake_i2c::reset();
     I2CBus::instance().begin(21, 22);
     static ServoController controller;
     wireReversed(controller);
+    controller.activate(SERVO_CONTROL_STATE::PWM);
     controller.setServoPWM(-1, 300);
+    for (int i = 0; i < 200; i++) tick(controller);
     for (uint32_t channel = 4; channel < 16; channel++) CHECK(offCount(channel) == 300);
-    for (uint32_t channel = 0; channel < 4; channel++) CHECK(offCount(channel) == 0);
+    for (uint32_t channel = 0; channel < 4; channel++) CHECK(fullyOff(channel));
     controller.setServoPWM(2, 250);
     CHECK(offCount(2) == 250);
     I2CBus::instance().end();
@@ -81,7 +210,8 @@ static void theJointsMoveNoFasterThanTheServos() {
     std::copy(controller.outputAngles(), controller.outputAngles() + 12, start);
     CHECK(controller.calculatePWM(1.0f));
     for (int i = 0; i < 12; i++)
-        CHECK(std::fabs(controller.outputAngles()[i] - start[i]) <= SERVO_MAX_SPEED_DEG_S * ServoController::MAX_TICK_S + 1e-3f);
+        CHECK(std::fabs(controller.outputAngles()[i] - start[i]) <=
+              SERVO_MAX_SPEED_DEG_S * ServoController::MAX_TICK_S + 1e-3f);
     I2CBus::instance().end();
 }
 
@@ -143,7 +273,8 @@ static void aTargetPastTheTravelIsHeldAtItsEnd() {
     // The Pico's knee folds further than the full-size robot's.
     controller.useJointModel(&JOINT_MODEL_SPOTMICRO_ESP32_MINI);
     settle(controller, beyond, settled);
-    for (int i = 2; i < 12; i += 3) CHECK(std::fabs(settled[i] - JOINT_MODEL_SPOTMICRO_ESP32_MINI.travel[2].max) < 1e-3f);
+    for (int i = 2; i < 12; i += 3)
+        CHECK(std::fabs(settled[i] - JOINT_MODEL_SPOTMICRO_ESP32_MINI.travel[2].max) < 1e-3f);
     I2CBus::instance().end();
 }
 
@@ -188,7 +319,7 @@ static void aSwitchedJointModelIsUsedAndReported() {
     fake_i2c::reset();
     I2CBus::instance().begin(21, 22);
     static ServoController controller;
-    wireReversed(controller);  // also the Leika's joint model
+    wireReversed(controller); // also the Leika's joint model
     CHECK(controller.calculatePWM(0.01f));
     const uint16_t leikaKnee = controller.outputPwm()[2];
     controller.useJointModel(&JOINT_MODEL_SPOTMICRO_ESP32_MINI);
@@ -198,12 +329,6 @@ static void aSwitchedJointModelIsUsedAndReported() {
     controller.protoHandler.read(reply);
     CHECK(reply.model.direction[0] == JOINT_MODEL_SPOTMICRO_ESP32_MINI.direction[0]);
     I2CBus::instance().end();
-}
-
-// One 10 ms control tick: the controller's write, as the control task makes it.
-static ServoWrite tick(ServoController &controller) {
-    fake_timer::nowUs += 10000;
-    return controller.update(0.01f);
 }
 
 // A dropped board fails three writes, then is tried twice a second; every tick in between reports its write not ok.
@@ -237,14 +362,15 @@ static void aBoardThatStopsAnsweringIsTriedTwiceASecond() {
 }
 
 // A board that lost power answers again asleep, at its power-on frequency and without auto-increment: it is started
-// and woken again, and the next tick's write reaches every channel.
+// and woken again, and its servos, limp since the power went, are switched on one after another.
 static void aBoardThatLostPowerIsStartedAgain() {
     fake_i2c::reset();
     I2CBus::instance().begin(21, 22);
     static ServoController controller;
     wireReversed(controller);
     controller.activate();
-    CHECK(tick(controller).ok);
+    startUp(controller);
+    CHECK(drivenChannels() == 12);
     fake_i2c::absent = {0x40};
     for (int i = 0; i < 3; i++) CHECK(!tick(controller).ok);
     auto &chip = fake_i2c::registers[0x40];
@@ -252,11 +378,15 @@ static void aBoardThatLostPowerIsStartedAgain() {
     chip[0x00] = 0x11;
     chip[0xFE] = 0x1E;
     fake_i2c::absent.clear();
-    while (!tick(controller).ok && fake_timer::nowUs < 100000000) {}
+    while (!tick(controller).ok && fake_timer::nowUs < 100000000) {
+    }
     CHECK(!asleep());
     CHECK(chip[0x00] & 0x20);
     CHECK(chip[0xFE] == 131);
+    CHECK(controller.startingUp());
     CHECK(tick(controller).ok);
+    CHECK(drivenChannels() == 1);
+    startUp(controller);
     for (size_t joint = 0; joint < 12; joint++) CHECK(offCount(REVERSED[joint]) == controller.outputPwm()[joint]);
     I2CBus::instance().end();
 }
@@ -304,16 +434,21 @@ static void aWriteReportsItsBurstsTimeOnTheBus() {
     CHECK(write.ok && write.bus.transferUs == 1100 && write.bus.waitUs == 0);
     fake_i2c::absent = {0x40};
     for (int i = 0; i < 3; i++) CHECK(!tick(controller).ok);
-    fake_i2c::registers[0x40] = {};  // lost power: it answers asleep, without auto-increment
+    fake_i2c::registers[0x40] = {}; // lost power: it answers asleep, without auto-increment
     fake_i2c::absent.clear();
     ServoWrite restarted;
-    while (!(restarted = tick(controller)).ok && fake_timer::nowUs < 100000000) {}
+    while (!(restarted = tick(controller)).ok && fake_timer::nowUs < 100000000) {
+    }
     CHECK(fake_i2c::registers[0x40][0x00] & 0x20);
     CHECK(restarted.bus.transferUs == 1100);
     I2CBus::instance().end();
 }
 
 int main() {
+    limpServosAreSwitchedOnOneAfterAnother();
+    aMissingBoardDoesNotHoldTheStartUp();
+    theRobotIsStillOnceNoServoHasMovedForASecond();
+    allLimpServosAreCentredOneAfterAnother();
     theServoPageWakesTheServosWithoutDrivingThem();
     aModeAfterTheServoPageDrivesTheServos();
     aBoardThatStopsAnsweringIsTriedTwiceASecond();

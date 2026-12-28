@@ -1,8 +1,8 @@
 #include <robot_service.h>
 
 RobotService::RobotService()
-    : _persistence(RobotSettings_read, RobotSettings_update, this, ROBOT_SETTINGS_FILE, socket_message_RobotSettings_fields,
-                   socket_message_RobotSettings_size, RobotSettings_defaults()) {}
+    : _persistence(RobotSettings_read, RobotSettings_update, this, ROBOT_SETTINGS_FILE,
+                   socket_message_RobotSettings_fields, socket_message_RobotSettings_size, RobotSettings_defaults()) {}
 
 void RobotService::begin() { _persistence.readFromFS(); }
 

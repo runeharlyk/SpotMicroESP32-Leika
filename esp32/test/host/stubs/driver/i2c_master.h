@@ -183,8 +183,8 @@ inline esp_err_t i2c_master_multi_buffer_transmit(i2c_master_dev_handle_t device
     return result;
 }
 
-inline esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *write, size_t, uint8_t *read,
-                                             size_t length, int) {
+inline esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *write, size_t,
+                                             uint8_t *read, size_t length, int) {
     esp_err_t result = fakeDeviceTransfer(device);
     if (result != ESP_OK) return result;
     std::lock_guard<std::mutex> lock(fake_i2c::mutex);

@@ -398,6 +398,10 @@ message AnalyticsData {
     uint32 largest_internal_block = 18;  // the largest internal allocation that would succeed
     uint32 min_free_internal = 19;       // the least internal RAM free since boot
     uint32 failed_allocations = 20;      // allocations refused since boot, from any heap
+    // The control loop's ticks since boot, and those still at work when the next was due. Zero ticks from firmware that
+    // does not count them.
+    uint32 control_ticks = 21;
+    uint32 control_ticks_late = 22;
 }
 
 // A task's least free stack since it started: how close it came to overflowing, and how much a trim could take.
@@ -460,6 +464,8 @@ message SonarData {
 
 message ControllerData {
     Vector left = 10; Vector right = 11; float height = 20; float speed = 21; float s1 = 22;
+    bool hold_heading = 23;  // a walk with its turn stick centred holds its heading on the fused odometry
+    bool climb = 24;         // a walk climbs a step in a crawl made for it, whatever the gait and the sliders say
 }
 
 message SystemInformation {
@@ -469,7 +475,7 @@ message SystemInformation {
 enum WalkGaits {
     TROT = 0;
     CRAWL = 1;
-    AUTO = 2;  // the crawl for a short stick, the trot for a long one, picked each time the walk stands still
+    AUTO = 2;  // the crawl for a short stick, the trot for a long one, picked from the stick as the robot walks
 }
 
 message WalkGaitData {

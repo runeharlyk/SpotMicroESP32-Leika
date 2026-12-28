@@ -8,9 +8,9 @@
 #include <peripherals/imu/madgwick.h>
 
 struct ImuConfig {
-    Mat3 mounting = IDENTITY3;      // IMU chip frame to body frame
-    Mat3 magAlignment = IDENTITY3;  // magnetometer chip frame to IMU chip frame
-    Vec3 magOffset {};              // microtesla, hard iron
+    Mat3 mounting = IDENTITY3;     // IMU chip frame to body frame
+    Mat3 magAlignment = IDENTITY3; // magnetometer chip frame to IMU chip frame
+    Vec3 magOffset {};             // microtesla, hard iron
     Mat3 magSoftIron = IDENTITY3;
     float fusionGain = 0.1f;
 };
@@ -21,13 +21,13 @@ struct ImuConfig {
  */
 class Imu {
   public:
-    static constexpr int64_t FAST_START_US = 2000000;  // high gain after start, so the first estimate is quick
+    static constexpr int64_t FAST_START_US = 2000000; // high gain after start, so the first estimate is quick
     static constexpr float FAST_START_GAIN = 2.5f;
-    static constexpr float STILL_GYRO_STD = 0.02f;      // rad/s; well above the chips' noise, below any handling
-    static constexpr float STILL_TILT_RAD = 0.01f;      // gravity turning this far between the halves is a rotation
+    static constexpr float STILL_GYRO_STD = 0.02f; // rad/s; well above the chips' noise, below any handling
+    static constexpr float STILL_TILT_RAD = 0.01f; // gravity turning this far between the halves is a rotation
     static constexpr int BIAS_SAMPLES = 200;
-    static constexpr float MAX_DT_S = 0.05f;           // a longer gap is a stall, not motion to integrate
-    static constexpr int MAG_STALE_PERIODS = 3;         // a compass silent this long is treated as gone
+    static constexpr float MAX_DT_S = 0.05f;    // a longer gap is a stall, not motion to integrate
+    static constexpr int MAG_STALE_PERIODS = 3; // a compass silent this long is treated as gone
 
     /** The IMU chips to try, in order, and a separate compass if one may be fitted. */
     Imu(std::vector<ImuDriver *> candidates, MagDriver *mag) : _candidates(std::move(candidates)), _mag(mag) {}
@@ -84,8 +84,9 @@ class Imu {
     /**
      * Averages the gyro over BIAS_SAMPLES reads while the robot is still. A robot that moves keeps the previous
      * bias and gets false: one whose gyro spreads, or whose gravity turns between the first and the second half, which
-     * a slow steady tilt does without any spread. A steady turn about the vertical stays indistinguishable from bias. `readClockAndWait` waits for the next read and returns the time in microseconds. With
-     * `meanAccel`, a still robot also gets the mean accelerometer, in the body frame: its measured up.
+     * a slow steady tilt does without any spread. A steady turn about the vertical stays indistinguishable from bias.
+     * `readClockAndWait` waits for the next read and returns the time in microseconds. With `meanAccel`, a still robot
+     * also gets the mean accelerometer, in the body frame: its measured up.
      */
     bool estimateGyroBias(const std::function<int64_t()> &readClockAndWait, Vec3 *meanAccel = nullptr) {
         if (!_ready) return false;
@@ -180,7 +181,7 @@ class Imu {
     Madgwick _filter;
     bool _ready = false;
     bool _hasSeparateMag = false;
-    Vec3 _gyroBias {};  // chip frame, so a later mounting change leaves it right
+    Vec3 _gyroBias {}; // chip frame, so a later mounting change leaves it right
     int64_t _startUs = 0;
     int64_t _lastUs = 0;
     int64_t _dueUs = 0;

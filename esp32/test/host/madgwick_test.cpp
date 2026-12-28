@@ -79,8 +79,7 @@ static void aZeroAccelerometerIsSkipped() {
     filter.setGain(0.5f);
     for (int step = 0; step < 100; step++) filter.update({0, 0, 0}, {0, 0, 0}, {0, 0, 0}, DT);
     const Quat q = filter.quaternion();
-    CHECK(std::fabs(q[0] - 1) < 1e-6f && std::fabs(q[1]) < 1e-6f && std::fabs(q[2]) < 1e-6f &&
-          std::fabs(q[3]) < 1e-6f);
+    CHECK(std::fabs(q[0] - 1) < 1e-6f && std::fabs(q[1]) < 1e-6f && std::fabs(q[2]) < 1e-6f && std::fabs(q[3]) < 1e-6f);
 }
 
 int main() {

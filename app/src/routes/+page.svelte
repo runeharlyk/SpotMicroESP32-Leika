@@ -12,7 +12,6 @@
         connectingSerial,
         connectionFeatures,
         pairing,
-        robotSocketUrl,
         socket,
         startPairing,
         startSerialConnection
@@ -29,11 +28,13 @@
         calibrationLabel,
         type Robot
     } from '$lib/stores'
+    import { connectRobot } from '$lib/services/robot-link'
     import { renameConnectedRobot } from '$lib/services/robot-names'
     import {
         normalizeRobotAddress,
         normalizeSubnetPrefix,
         robotAnswersAt,
+        savedRobotAnswersAt,
         probeCandidates,
         sweepSubnet,
         type CandidateStatus
@@ -94,7 +95,7 @@
             $robots.map(async robot => {
                 const results = await Promise.all(
                     robot.addresses.map(async address =>
-                        (await robotAnswersAt(address)) ? address : null
+                        (await savedRobotAnswersAt(robot, address)) ? address : null
                     )
                 )
                 const answering = results.find(address => address !== null)
@@ -149,12 +150,8 @@
         sweeping = false
     }
 
-    const connect = (address: string) => {
-        apiLocation.set(address)
-        socket.init(robotSocketUrl(address))
-    }
-
-    const connectRobot = (robot: Robot) => connect(answeredAt[robotKey(robot)] ?? robot.lastAddress)
+    const connectSaved = (robot: Robot) =>
+        connectRobot(answeredAt[robotKey(robot)] ?? robot.lastAddress)
 
     const startRenaming = () => {
         nameDraft = connectedRobot?.name ?? ''
@@ -169,7 +166,7 @@
 
     const addAndConnect = (address: string) => {
         addRobot(address)
-        connect(address)
+        connectRobot(address)
     }
 
     const addManual = async () => {
@@ -298,7 +295,7 @@
                             <button
                                 class="btn btn-sm btn-primary"
                                 disabled={state === 'offline'}
-                                onclick={() => connectRobot(robot)}
+                                onclick={() => connectSaved(robot)}
                             >
                                 Connect
                             </button>

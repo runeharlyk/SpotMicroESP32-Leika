@@ -1,8 +1,8 @@
 name: Firmware Host Tests
 
-# Firmware code tested on the host. The web app's TypeScript port of the motion code is pinned to
-# traces of the firmware's own headers: this regenerates them from the current firmware and tests the
-# port against them, so a change to the motion code fails here instead of leaving the traces stale.
+# Firmware code tested on the host. The web app's kinematics and animation player are pinned to traces of the firmware's
+# own headers, and so is the motion service it runs as WebAssembly: this regenerates them from the current firmware and
+# tests the app against them, so a change to the motion code fails here instead of leaving the traces stale.
 # The secrets check, the merge of secrets.h's network into the stored ones and the release index the app's firmware
 # page reads run here too.
 on:
@@ -87,7 +87,12 @@ jobs:
           cache: "pnpm"
           cache-dependency-path: "./app/pnpm-lock.yaml"
 
-      - name: Test the port against the traces
+      # The app's motion code is the firmware's, built by the tests' global setup (app/scripts/build_motion.js).
+      - uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 7.0.5
+
+      - name: Test the app against the traces
         working-directory: ./app
         run: |
           pnpm install

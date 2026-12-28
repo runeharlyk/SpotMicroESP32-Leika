@@ -39,6 +39,7 @@ The browser cannot learn its own LAN address, and an https page cannot probe one
 - **Web Bluetooth**: the app has a transport (`app/src/lib/transport/ble-adapter.ts`), but no firmware here answers it; it was written for an abandoned BLE component.
 - **Access point**: with the factory `AP_MODE_DISCONNECTED` (`esp32/factory_settings.ini`) the robot raises its own access point whenever it is not joined to WiFi, with a captive-portal DNS server, and serves the embedded app there.
 - **mDNS**: the robot answers as `<hostname>.local` (factory `spot-micro-<id>`).
+- **Saved robots**: the app keeps each robot's name and IP true to what it reports and falls back from one to the other (`app/src/lib/services/robot-link.ts`).
 
 Provisioning is the `wifi_settings` correlation request ([API](api.md)), which works over every transport: over the access point, over the serial link, or over the WebSocket of a robot already on a network.
 Stored passwords are never sent back.

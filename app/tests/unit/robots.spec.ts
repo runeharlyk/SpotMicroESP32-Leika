@@ -173,6 +173,55 @@ describe('robots', () => {
         expect(calibrationLabel(get(robots)[0])).toBeNull()
     })
 
+    it("moves a robot's .local address to the name it now reports, and leaves its IP", async () => {
+        const { robots, identify, relocate } = await loadRobots()
+        identify('spot-micro-0ba1f3.local', { ...pico, hostname: 'spot-micro-0ba1f3' })
+        identify('192.168.1.40', pico)
+
+        const left = relocate(pico.deviceId, 'leika.local', '192.168.1.40')
+
+        expect(left).toEqual(['spot-micro-0ba1f3.local'])
+        expect(get(robots)[0].addresses).toEqual(['leika.local', '192.168.1.40'])
+        expect(relocate(pico.deviceId, 'leika.local', '192.168.1.40')).toEqual([])
+    })
+
+    it('does not take a name another saved robot holds, nor name a robot saved by its IP alone', async () => {
+        const { robots, identify, relocate } = await loadRobots()
+        identify('leika.local', { ...pico, deviceId: 'A4CF12000001' })
+        identify('old.local', pico)
+        relocate(pico.deviceId, 'leika.local', 'old.local')
+        expect(get(robots).map(robot => robot.addresses)).toEqual([['leika.local'], ['old.local']])
+
+        identify('192.168.1.41', { ...pico, deviceId: 'A4CF12000002' })
+        relocate('A4CF12000002', 'spot-micro.local', '192.168.1.41')
+        expect(get(robots)[2].addresses).toEqual(['192.168.1.41'])
+    })
+
+    it('keeps the last IP a robot reported, and takes it from the robot that held it', async () => {
+        const { robots, identify, relocate } = await loadRobots()
+        identify('192.168.1.41', { ...pico, deviceId: 'A4CF12000001' })
+        identify('leika.local', pico)
+
+        relocate(pico.deviceId, '192.168.1.40', 'leika.local')
+        expect(relocate(pico.deviceId, '192.168.1.41', 'leika.local')).toEqual(['192.168.1.40'])
+
+        expect(get(robots).map(robot => robot.addresses)).toEqual([
+            [],
+            ['leika.local', '192.168.1.41']
+        ])
+    })
+
+    it("keeps the IP the link is up at and the access point's when the robot reports another", async () => {
+        const { robots, identify, relocate } = await loadRobots()
+        identify('192.168.4.1', pico)
+        identify('10.0.0.1', pico)
+
+        relocate(pico.deviceId, '192.168.1.40', '10.0.0.1')
+
+        expect(get(robots)[0].addresses).toEqual(['192.168.4.1', '10.0.0.1', '192.168.1.40'])
+        expect(get(robots)[0].lastAddress).toBe('10.0.0.1')
+    })
+
     it('lists every known address once for discovery', async () => {
         const { addRobot, identify, savedAddresses } = await loadRobots()
         identify('192.168.1.40', pico)

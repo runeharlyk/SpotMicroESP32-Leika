@@ -6,7 +6,13 @@
 
 static int failures = 0;
 
-#define CHECK(condition)                                                         do {                                                                             if (!(condition)) {                                                              std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition);             failures++;                                                              }                                                                        } while (0)
+#define CHECK(condition)                                                     \
+    do {                                                                     \
+        if (!(condition)) {                                                  \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+            failures++;                                                      \
+        }                                                                    \
+    } while (0)
 
 constexpr float SETTLE_S = 0.333f;
 constexpr float OMEGA = CriticalDamper::omegaFor(SETTLE_S);

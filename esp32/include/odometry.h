@@ -50,7 +50,8 @@ class KinematicOdometry {
         float lowest = body.feet[0][1];
         for (int leg = 1; leg < 4; leg++) lowest = std::min(lowest, body.feet[leg][1]);
         // The body stands at (xm, zm) in the feet's frame (x forward, y up, z left: the left legs mount at +z), turned
-        // by phi about the vertical, clockwise (YAW_TO_PHI in animation.h): it sees the feet turned by phi the other way.
+        // by phi about the vertical, clockwise (YAW_TO_PHI in animation.h): it sees the feet turned by phi the other
+        // way.
         const float c = std::cos(body.phi * DEG2RAD_F), s = std::sin(body.phi * DEG2RAD_F);
         for (int leg = 0; leg < 4; leg++) {
             const float forward = body.feet[leg][0] - body.xm, left = body.feet[leg][2] - body.zm;
@@ -166,7 +167,7 @@ struct FusedEstimate : OdometryEstimate {
  *
  * The feet and the gyro each measure the yaw rate. The gyro's z rate has only white noise and a residual bias left by
  * the boot calibration; the feet's has no bias, but misses what the gait does not command: the trot rocks the body in
- * yaw, and slip makes a turn come up short (by 9 % in MuJoCo). While the feet and the body's pose keep still, a scalar
+ * yaw, and slip makes a turn come up short (by 3 % in MuJoCo). While the feet and the body's pose keep still, a scalar
  * Kalman filter estimates the bias from the difference of the two rates (a zero angular rate update); the heading
  * integrates the two rates weighted by their variances, the gyro's while walking and mostly the feet's while standing.
  * The position integrates the feet's displacement in the fused heading.
@@ -183,6 +184,9 @@ class FusedOdometry {
     // The bias the filter starts out expecting: domain_rand.py's per-episode gyro bias, the scale of one a boot
     // calibration leaves when the robot moved through it.
     static constexpr float BIAS_PRIOR = 0.05f; // rad/s
+    // A still robot's gyro this far off the feet's rate and the bias learnt so far reads a turn by hand, which the feet
+    // do not see, and no bias: three standard deviations of the prior.
+    static constexpr float HAND_TURN_RATE = 3 * BIAS_PRIOR; // rad/s
     // How fast the bias wanders, assumed: about 0.006 rad/s over an hour, a few degrees' warming.
     static constexpr float BIAS_WALK = 1e-4f; // rad/s per square-root second
     // The feet's yaw rate error, at a standstill (planted feet barely turn: assumed), per m/s walked and per rad/s
@@ -249,7 +253,7 @@ class FusedOdometry {
     OdometryEstimate current;
     float bias = 0;
     float biasVariance = BIAS_PRIOR * BIAS_PRIOR;
-    float motionVariance = 0; // of the feet's rate, from their motion
+    float motionVariance = 0;         // of the feet's rate, from their motion
     std::array<float, 3> lastPose {}; // the body's phi, xm and zm
     float poseVariance = 0;           // of the yaw rate the pose's motion leaves the gyro, as motionVariance
 
@@ -264,6 +268,7 @@ class FusedOdometry {
                                   motionVariance * std::exp(-dt / SETTLE_S));
         const float feetVariance = square(KIN_STILL) + motionVariance;
         if (motionVariance < square(STILL_RATE) && poseVariance < square(POSE_STILL_RATE)) {
+            if (std::fabs(gyroRate - feetRate - bias) > HAND_TURN_RATE) return (gyroRate - bias) * dt;
             const float gain = biasVariance / (biasVariance + square(GYRO_NOISE) + feetVariance);
             bias += gain * (gyroRate - feetRate - bias);
             biasVariance *= 1 - gain;

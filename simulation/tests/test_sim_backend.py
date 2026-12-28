@@ -55,19 +55,55 @@ def test_walking_forward_left_and_counter_clockwise_follow_rep103(sim):
     assert sim.state().yaw > yaw + 10
 
 
+# A stand reads the sticks as a shift of the body, as the robot's does.
 def test_a_velocity_moves_the_robot_only_when_it_walks(sim):
     sim.set_mode(Mode.STAND)
-    start = _position(sim)
     sim.set_velocity(Velocity(0.04, 0, 0))
+    sim.sleep(1.5)
+    leaning = _position(sim)
     sim.sleep(2.0)
-    assert np.linalg.norm(_position(sim) - start) < 0.01
+    assert np.linalg.norm(_position(sim) - leaning) < 0.001
 
 
-# The simulated gait's gains are fitted for trot; in crawl it walks about a fifth of what it reports.
-def test_the_simulation_refuses_a_gait_it_does_not_model(sim):
+# Three feet at a time carry the crawl only while the body shifts over them.
+@pytest.mark.parametrize(("velocity", "axis"), [(Velocity(0.016, 0, 0), 0), (Velocity(0, 0.012, 0), 1)])
+def test_the_crawl_covers_the_ground_it_reports(sim, velocity, axis):
+    sim.set_gait(Gait.CRAWL)
+    sim.set_mode(Mode.WALK)
+    sim.set_velocity(velocity)
+    sim.sleep(1.0)
+    sim.reset_odometry()
+    start = _position(sim)
+    sim.sleep(8.0)
+    odometry = sim.odometry()
+    walked = (_position(sim) - start)[axis]
+    assert walked > 0.08
+    assert (odometry.x, odometry.y)[axis] / walked == pytest.approx(1, abs=0.2)
+
+
+def test_a_velocity_has_no_sticks_under_a_gait_the_robot_picks_itself(sim):
     with pytest.raises(RobotError):
-        sim.set_gait(Gait.CRAWL)
-    sim.set_gait(Gait.TROT)
+        sim.set_gait(Gait.AUTO)
+
+
+def test_the_body_stands_as_high_as_it_is_asked_to(sim):
+    sim.set_mode(Mode.STAND)
+    heights = []
+    for height in (0.2, 0.7):
+        sim.set_height(height)
+        sim.sleep(1.5)
+        heights.append(_position(sim)[2])
+    assert heights[1] - heights[0] == pytest.approx(0.027, abs=0.004)  # half of the MINI's 54 mm range
+
+
+def test_a_robot_that_falls_over_lets_go(sim):
+    sim.set_mode(Mode.STAND)
+    sim.sleep(1.0)
+    a = sim.sim.base_qposadr
+    sim.sim.data.qpos[a + 2] += 0.05
+    sim.sim.data.qpos[a + 3 : a + 7] = [np.sqrt(0.5), 0.0, np.sqrt(0.5), 0.0]
+    sim.sleep(1.0)
+    assert sim.state().mode is Mode.DEACTIVATED
 
 
 def test_a_velocity_beyond_the_gait_is_clamped(sim):

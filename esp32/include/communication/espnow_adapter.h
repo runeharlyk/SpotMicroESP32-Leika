@@ -16,8 +16,8 @@
  * The controller broadcasts, and the robot takes frames from the first controller it hears until it is stopped
  * (ControllerLock); Hexapod takes them from any sender.
  *
- * ESP-NOW only hears the channel the radio is on, and one radio serves the station, the access point and ESP-NOW, so the
- * channel is the router's while the station is joined and the access point's otherwise. Hexapod pins the radio to a
+ * ESP-NOW only hears the channel the radio is on, and one radio serves the station, the access point and ESP-NOW, so
+ * the channel is the router's while the station is joined and the access point's otherwise. Hexapod pins the radio to a
  * fixed channel when the station is not joined; here that would move the access point off its configured channel and
  * drop the app. Instead the robot broadcasts its channel every HEXAPOD_BEACON_PERIOD_MS and the controller hunts for
  * it. The beacon reads the channel at every send, so it follows every join and drop of the station, and a change of

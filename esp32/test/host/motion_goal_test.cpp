@@ -127,6 +127,23 @@ static void aGoalWalksTheOdometryToItsTarget() {
     }
 }
 
+// A crawl stops with its body off the centre of its feet, by up to 3 cm, and STAND brings it back: the goal counts on
+// that, where it used to judge the leaning body and walk pass after pass until it timed out.
+static void aCrawlingGoalLandsOnItsTargetToo() {
+    for (const Goal &target : {Goal {0.8f, 0, 0, 1}, Goal {0.1f, 0, 0, 0.5f}, Goal {0, 0.2f, 0, 1}}) {
+        MotionService motion;
+        standingPico(motion);
+        motion.inbox.postGait(socket_message_WalkGaits_CRAWL);
+        motion.inbox.postGoal(target);
+        tick(motion);
+        CHECK(runGoal(motion, 60) == GoalState::REACHED);
+        CHECK(motion.walkedGait() == socket_message_WalkGaits_CRAWL);
+        tick(motion, 2 * TICKS_PER_S);
+        CHECK_NEAR(motion.odometry().x, target.forward, SETTLED_M);
+        CHECK_NEAR(motion.odometry().y, target.sideways, SETTLED_M);
+    }
+}
+
 // The goal brings the app's defaults, rather than a body at its lowest that cannot lift a foot.
 static void aRobotNoAppHasDrivenStillWalks() {
     MotionService motion;
@@ -369,6 +386,37 @@ static void aGoalKeepsTheGaitAutoHadWhenItStarted() {
     CHECK(motion.walkedGait() == socket_message_WalkGaits_CRAWL);
 }
 
+// A goal asked for while the climb is on climbs all its way, at the climb's own pace, which its timeout is reckoned at.
+// Centred sticks set the sliders of a goal under way, not whether it climbs.
+static void aGoalClimbsAllItsWayWhenTheClimbIsOnAsItStarts() {
+    for (const Goal &target : {Goal {0.8f, 0, 0, 1}, Goal {0.1f, 0, 0, 0.5f}, Goal {0, 0, 180 * DEG, 1}}) {
+        MotionService motion;
+        standingPico(motion);
+        // Out of a trot at 4.7 times the climb's pace, which is still stopping as the goal starts.
+        motion.inbox.postMode(socket_message_ModesEnum_WALK);
+        socket_message_ControllerData climb = sticks(0, 0.2f);
+        climb.speed = 1;
+        for (int i = 0; i < 2 * TICKS_PER_S; i++) input(motion, climb);
+        climb.left.y = 0;
+        climb.climb = true;
+        input(motion, climb);
+        CHECK(motion.walkedGait() == socket_message_WalkGaits_TROT);
+        const OdometryEstimate start = motion.odometry();
+        motion.inbox.postGoal(target);
+        tick(motion, 50);
+        climb.climb = false;
+        input(motion, climb);
+        tick(motion, TICKS_PER_S / 2);
+        CHECK(motion.walkedGait() == socket_message_WalkGaits_CRAWL);
+        CHECK(runGoal(motion, 60) == GoalState::REACHED);
+        CHECK(motion.walkedGait() == socket_message_WalkGaits_CRAWL);
+        tick(motion, 2 * TICKS_PER_S);
+        if (target.turn == 0) CHECK_NEAR(motion.odometry().x - start.x, target.forward, SETTLED_M);
+        CHECK_NEAR(std::remainder(motion.odometry().yaw - start.yaw - target.turn, 2 * static_cast<float>(M_PI)), 0,
+                   2 * SETTLED_RAD);
+    }
+}
+
 // A walk that drifts in heading, as a trot does on the floor, which the gyro sees and the feet do not: the goal holds
 // the heading it started on and its start line, where it used to curve off them (by 26 cm over a metre at 0.03 rad/s)
 // and report the target reached.
@@ -437,6 +485,7 @@ int main() {
     aForwardGestureStepsOnceAndIgnoresAnotherMeanwhile();
     aClockwiseGestureTurnsAFullCircle();
     aGoalWalksTheOdometryToItsTarget();
+    aCrawlingGoalLandsOnItsTargetToo();
     aRobotNoAppHasDrivenStillWalks();
     aStickOffCentreTakesOverAndACentredOneDoesNot();
     aCancelAModeOrAGaitEndsIt();
@@ -449,6 +498,7 @@ int main() {
     aTurnClosesOnTheFusedHeading();
     aStraightGoalHoldsItsLineOnADriftingHeading();
     aGoalKeepsTheGaitAutoHadWhenItStarted();
+    aGoalClimbsAllItsWayWhenTheClimbIsOnAsItStarts();
     std::printf(failures ? "%d failed\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

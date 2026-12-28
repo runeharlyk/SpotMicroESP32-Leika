@@ -63,8 +63,8 @@ static void onlyRotationsAreRotations() {
     CHECK(isRotation(IDENTITY3, 1e-3f));
     CHECK(isRotation({0, -1, 0, 1, 0, 0, 0, 0, 1}, 1e-3f));
     CHECK(!isRotation({0, 0, 0, 0, 0, 0, 0, 0, 0}, 1e-3f));
-    CHECK(!isRotation({-1, 0, 0, 0, 1, 0, 0, 0, 1}, 1e-3f));  // a mirror
-    CHECK(!isRotation({2, 0, 0, 0, 1, 0, 0, 0, 1}, 1e-3f));   // a stretch
+    CHECK(!isRotation({-1, 0, 0, 0, 1, 0, 0, 0, 1}, 1e-3f)); // a mirror
+    CHECK(!isRotation({2, 0, 0, 0, 1, 0, 0, 0, 1}, 1e-3f));  // a stretch
 }
 
 int main() {

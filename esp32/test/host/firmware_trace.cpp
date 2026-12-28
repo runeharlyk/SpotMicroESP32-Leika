@@ -1,12 +1,10 @@
 // Replays a fixed control script through the firmware's own motion code and prints the result as
-// JSON, so the web app's TypeScript port (app/src/lib/simulation/firmware) can be pinned to it, and the
-// simulation's port of the odometry (simulation/src/robot/firmware_odometry.py) too: the kinematic one, and the fused
-// one fed a made-up gyro that reads more turn than the feet, with a bias and a wobble, and none in the crawl.
-// Run once per kinematics variant by export_firmware_traces.py, which passes the variant's name.
+// JSON, so the web app's kinematics and WebAssembly build of the motion service (app/src/lib/simulation/firmware) and
+// the simulation's NumPy port (simulation/src/robot/firmware_gait.py) can be pinned to it. Run once per kinematics
+// variant by export_firmware_traces.py, which passes the variant's name.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <odometry.h>
 #include <variant.h>
 #include <motion_states/rest_state.h>
 #include <motion_states/stand_state.h>
@@ -69,13 +67,9 @@ struct Motion {
     Kinematics kinematics;
     MotionState *state = nullptr;
     body_state_t body;
-    std::array<bool, 4> stance {};
-    KinematicOdometry odometry;
-    FusedOdometry fused;
-    std::optional<float> gyro;
     float new_angles[12] = {0};
     float angles[12] = {0};
-    std::optional<CommandMsg> command;  // the last input, which a state taking over follows from its first tick
+    std::optional<CommandMsg> command; // the last input, which a state taking over follows from its first tick
 
     explicit Motion(const KinConfig &config) : config(config), kinematics(config) {
         rest.configure(config);
@@ -107,19 +101,11 @@ struct Motion {
             walk.select_gait(WALK_GAIT::CRAWL);
     }
 
-    void update(float imu_x, float imu_y, bool crawling, int step) {
+    void update(float imu_x, float imu_y) {
         ImuSample imu;
         imu.rpy = {imu_x, imu_y, 0};
         state->updateImuOffsets(imu);
         state->step(body, DT);
-        stance = state == &walk ? walk.stance() : std::array<bool, 4> {true, true, true, true};
-        const float feetBefore = odometry.estimate().yaw;
-        odometry.update(body, stance);
-        fused.update(body, stance, gyro, DT);
-        // The next tick's sample: this tick's turn, a tick late as a gyro's lag.
-        const float feetRate = std::remainder(odometry.estimate().yaw - feetBefore, 2 * static_cast<float>(M_PI)) / DT;
-        gyro =
-            crawling ? std::nullopt : std::optional<float>(1.15f * feetRate + 0.03f + 0.01f * std::sin(0.37f * step));
         kinematics.calculate_inverse_kinematics(body, new_angles);
         for (int i = 0; i < 12; i++) {
             const float angle = new_angles[i] * JOINT_DIRECTION[i];
@@ -144,7 +130,7 @@ const KinConfig *configNamed(const char *name) {
     return nullptr;
 }
 
-}  // namespace
+} // namespace
 
 int main(int argc, char **argv) {
     const KinConfig *config = argc > 1 ? configNamed(argv[1]) : nullptr;
@@ -174,37 +160,27 @@ int main(int argc, char **argv) {
         }
         started = true;
         for (int t = 0; t < segment.ticks; t++, step++) {
-            const std::optional<float> gyro = motion.gyro;
-            motion.update(segment.imu_x, segment.imu_y, gait == CRAWL, step);
+            motion.update(segment.imu_x, segment.imu_y);
             const body_state_t &b = motion.body;
             printf("%s{\"step\":%d,\"mode\":%d,\"gait\":%d,\"walked\":%d,", first ? "" : ",", step, mode, gait,
                    static_cast<int>(motion.walk.gait()));
-            printf("\"cmd\":{\"lx\":%.9g,\"ly\":%.9g,\"rx\":%.9g,\"ry\":%.9g,\"h\":%.9g,\"s\":%.9g,\"s1\":%.9g},", cmd.lx,
-                   cmd.ly, cmd.rx, cmd.ry, cmd.h, cmd.s, cmd.s1);
+            printf("\"cmd\":{\"lx\":%.9g,\"ly\":%.9g,\"rx\":%.9g,\"ry\":%.9g,\"h\":%.9g,\"s\":%.9g,\"s1\":%.9g},",
+                   cmd.lx, cmd.ly, cmd.rx, cmd.ry, cmd.h, cmd.s, cmd.s1);
             printf("\"imu\":[%.9g,%.9g],", segment.imu_x, segment.imu_y);
-            printf("\"body\":{\"omega\":%.9g,\"phi\":%.9g,\"psi\":%.9g,\"xm\":%.9g,\"ym\":%.9g,\"zm\":%.9g,\"feet\":[", b.omega,
-                   b.phi, b.psi, b.xm, b.ym, b.zm);
+            printf("\"body\":{\"omega\":%.9g,\"phi\":%.9g,\"psi\":%.9g,\"xm\":%.9g,\"ym\":%.9g,\"zm\":%.9g,\"feet\":[",
+                   b.omega, b.phi, b.psi, b.xm, b.ym, b.zm);
             for (int leg = 0; leg < 4; leg++) {
                 printf("%s[", leg ? "," : "");
                 printFloats(b.feet[leg], 3);
                 printf("]");
             }
-            printf("]},\"stance\":[%d,%d,%d,%d],", motion.stance[0], motion.stance[1], motion.stance[2],
-                   motion.stance[3]);
+            printf("]},");
             const gait_state_t &steps = motion.walk.steps();
-            printf("\"walk\":{\"phase\":%.9g,\"step_x\":%.9g,\"step_z\":%.9g,\"step_angle\":%.9g,\"share\":%.9g,"
-                   "\"swing_height\":%.9g},",
-                   motion.walk.phase(), steps.step_x, steps.step_z, steps.step_angle, motion.walk.strokeShare(),
-                   motion.walk.swingHeight());
-            const OdometryEstimate &o = motion.odometry.estimate();
-            printf("\"odometry\":{\"x\":%.9g,\"y\":%.9g,\"yaw\":%.9g,\"distance\":%.9g},", o.x, o.y, o.yaw, o.distance);
-            if (gyro)
-                printf("\"gyro\":%.9g,", *gyro);
-            else
-                printf("\"gyro\":null,");
-            const FusedEstimate f = motion.fused.estimate();
-            printf("\"fused\":{\"x\":%.9g,\"y\":%.9g,\"yaw\":%.9g,\"distance\":%.9g,", f.x, f.y, f.yaw, f.distance);
-            printf("\"kinematic_yaw\":%.9g,\"bias\":%.9g},", f.kinematicYaw, motion.fused.gyroBias());
+            printf(
+                "\"walk\":{\"phase\":%.9g,\"step_x\":%.9g,\"step_z\":%.9g,\"step_angle\":%.9g,\"share\":%.9g,"
+                "\"swing_height\":%.9g},",
+                motion.walk.phase(), steps.step_x, steps.step_z, steps.step_angle, motion.walk.strokeShare(),
+                motion.walk.swingHeight());
             printf("\"ik\":[");
             printFloats(motion.new_angles, 12);
             printf("],\"angles\":[");

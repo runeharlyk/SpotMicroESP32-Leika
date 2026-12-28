@@ -7,23 +7,25 @@ import type {
     ModesEnum,
     WalkGaits
 } from '$lib/platform_shared/message'
+import { LEVEL, type ImuReading } from './firmware/motion'
 import { CONTROL_DT } from './timing'
 
-/** What a controller reads each tick: the app's controls, and the IMU as Peripherals reports it. */
+/** What a controller reads each tick beside the robot's IMU: the app's controls. */
 export interface SimControls {
     input: ControllerData
     mode: ModesEnum
     gait: WalkGaits
-    imu: [roll: number, pitch: number]
 }
 
 export interface SimController {
     /** Starts over; returns the joint targets (radians, by joint name) the robot is spawned in. */
     reset(): Record<string, number>
     /** One 10 ms control tick; joint targets in radians, by joint name. */
-    tick(controls: SimControls): Record<string, number>
+    tick(controls: SimControls, imu: ImuReading): Record<string, number>
     /** The robot's clips, for a controller that plays them as the firmware does. */
     readonly clips?: ClipPlayer
+    /** Gives back what it holds; nothing may be called after. */
+    dispose?(): void
 }
 
 /** Clips played on the simulated robot, taking effect on its next control tick. */
@@ -37,6 +39,8 @@ export interface ClipPlayer {
 export interface SimScene {
     /** Names the in-memory folder the scene is written to. */
     id: string
+    /** The robot's forward direction on the floor plane, in its base's axes too. */
+    forward: [number, number]
     sceneXml: string
     /** Mesh files by bare name, as the scenes' meshdir="meshes/" expects. */
     meshes: Record<string, Uint8Array>
@@ -62,6 +66,8 @@ export class RobotSim {
     private spawnHeight = 0
     private controls: SimControls | undefined
     private pending = 0
+    private readonly forward: [number, number]
+    private imu = LEVEL
 
     constructor(
         private readonly mujoco: MainModule,
@@ -69,6 +75,7 @@ export class RobotSim {
         private readonly controller: SimController
     ) {
         const scenePath = writeScene(mujoco, scene)
+        this.forward = scene.forward
         this.model = mujoco.MjModel.from_xml_path(scenePath)
         this.data = new mujoco.MjData(this.model)
         this.substeps = Math.round(CONTROL_DT / this.model.opt.timestep)
@@ -96,6 +103,7 @@ export class RobotSim {
         this.data.qpos[2] = this.spawnHeight
         this.mujoco.mj_forward(this.model, this.data)
         this.pending = 0
+        this.imu = LEVEL
     }
 
     /** The clips the robot plays, or null when its controller plays none. */
@@ -111,8 +119,13 @@ export class RobotSim {
     step(seconds: number) {
         this.pending += Math.min(seconds, MAX_FRAME_SECONDS)
         while (this.pending >= CONTROL_DT - 1e-12) {
-            if (this.controls) this.apply(this.controller.tick(this.controls), false)
-            for (let i = 0; i < this.substeps; i++) this.mujoco.mj_step(this.model, this.data)
+            if (this.controls) this.apply(this.controller.tick(this.controls, this.imu), false)
+            const turned = [0, 0, 0]
+            for (let i = 0; i < this.substeps; i++) {
+                this.mujoco.mj_step(this.model, this.data)
+                for (const axis of [0, 1, 2]) turned[axis] += this.data.qvel[3 + axis]
+            }
+            this.imu = this.readImu(turned.map(sum => sum / this.substeps))
             this.pending -= CONTROL_DT
         }
     }
@@ -146,8 +159,24 @@ export class RobotSim {
     }
 
     dispose() {
+        this.controller.dispose?.()
         this.data.delete()
         this.model.delete()
+    }
+
+    /** The base's REP-103 attitude (ZYX), and its body rates over the last control tick, turned into the same axes. */
+    private readImu([rateX, rateY, rateZ]: number[]): ImuReading {
+        const [fx, fy] = this.forward
+        const [w, x, y, z] = this.baseQuaternion()
+        // How far up the base's own x and y axes point, and its up axis.
+        const upX = 2 * (x * z - w * y)
+        const upY = 2 * (y * z + w * x)
+        const upZ = 1 - 2 * (x * x + y * y)
+        return {
+            roll: Math.atan2(-fy * upX + fx * upY, upZ),
+            pitch: -Math.asin(Math.max(-1, Math.min(1, fx * upX + fy * upY))),
+            gyro: [fx * rateX + fy * rateY, -fy * rateX + fx * rateY, rateZ]
+        }
     }
 
     /** The height of the lowest point of the robot's collision geometry. */

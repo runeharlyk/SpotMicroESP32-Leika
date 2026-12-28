@@ -39,9 +39,7 @@ void APService::reconfigureAP() {
     _reconfigureAp = true;
 }
 
-void APService::loop() {
-    EXECUTE_EVERY_N_MS(MANAGE_NETWORK_DELAY, manageAP());
-}
+void APService::loop() { EXECUTE_EVERY_N_MS(MANAGE_NETWORK_DELAY, manageAP()); }
 
 void APService::manageAP() {
     wifi_mode_t currentWiFiMode = WiFi.getMode();

@@ -1,6 +1,6 @@
-import { savedAddresses } from '$lib/stores/robots'
+import { savedAddresses, type Robot } from '$lib/stores/robots'
 import { robotSocketUrl } from '$lib/stores/location-store'
-import { Message } from '$lib/platform_shared/message'
+import { CorrelationRequest, FeaturesDataRequest, Message } from '$lib/platform_shared/message'
 
 const PROBE_TIMEOUT_MS = 1500
 // Chromium delays a page's new sockets after many of its sockets failed: right after a socket-only sweep, a robot
@@ -51,13 +51,12 @@ const localNetworkAccessDecided = async () => {
     )
 }
 
-/** Whether a socket frame is the pong a robot greets every new socket with. */
-const isRobotGreeting = (data: unknown) => {
-    if (!(data instanceof ArrayBuffer)) return false
+const decoded = (data: unknown) => {
+    if (!(data instanceof ArrayBuffer)) return null
     try {
-        return Message.decode(new Uint8Array(data)).pongmsg !== undefined
+        return Message.decode(new Uint8Array(data))
     } catch {
-        return false
+        return null
     }
 }
 
@@ -66,14 +65,44 @@ const isRobotGreeting = (data: unknown) => {
  * not subject to CORS, and the greeting tells the robot from other devices that serve a socket on the same path,
  * such as a Creality printer.
  */
-export const probeAddress = (
+export const probeAddress = async (
     address: string,
     timeoutMs = PROBE_TIMEOUT_MS,
     signal?: AbortSignal
-): Promise<boolean> =>
+) =>
+    (await converse(address, timeoutMs, signal, message => message?.pongmsg !== undefined)) ?? false
+
+/** The device id of the robot at an address; null when none answers, or one whose firmware does not say. */
+export const deviceIdAt = async (address: string, timeoutMs = CONFIRM_TIMEOUT_MS) => {
+    const correlationRequest = CorrelationRequest.create({
+        correlationId: 1,
+        featuresDataRequest: FeaturesDataRequest.create()
+    })
+    const answer = await converse(
+        address,
+        timeoutMs,
+        undefined,
+        message =>
+            message === null ? '' : message.correlationResponse?.featuresDataResponse?.deviceId,
+        Message.create({ correlationRequest })
+    )
+    return answer || null
+}
+
+/**
+ * Opens a socket to the address, sends `question` if there is one, and resolves with the first thing `read` makes of
+ * a frame (null for one that is no robot's), or with null when the socket fails or the time is up.
+ */
+const converse = <T>(
+    address: string,
+    timeoutMs: number,
+    signal: AbortSignal | undefined,
+    read: (message: Message | null) => T | undefined,
+    question?: Message
+): Promise<T | null> =>
     new Promise(resolve => {
         if (signal?.aborted) {
-            resolve(false)
+            resolve(null)
             return
         }
 
@@ -81,12 +110,12 @@ export const probeAddress = (
         try {
             socket = new WebSocket(robotSocketUrl(address))
         } catch {
-            resolve(false)
+            resolve(null)
             return
         }
 
         let settled = false
-        const settle = (found: boolean) => {
+        const settle = (answer: T | null) => {
             settled = true
             clearTimeout(timer)
             signal?.removeEventListener('abort', onAbort)
@@ -96,20 +125,24 @@ export const probeAddress = (
             } catch {
                 // Already closing; nothing to release.
             }
-            resolve(found)
+            resolve(answer)
         }
 
-        const onAbort = () => settle(false)
+        const onAbort = () => settle(null)
         let timer: ReturnType<typeof setTimeout> | undefined
         signal?.addEventListener('abort', onAbort, { once: true })
         void localNetworkAccessDecided().then(() => {
-            if (!settled) timer = setTimeout(() => settle(false), timeoutMs)
+            if (!settled) timer = setTimeout(() => settle(null), timeoutMs)
         })
 
         socket.binaryType = 'arraybuffer'
-        socket.onmessage = event => settle(isRobotGreeting(event.data))
-        socket.onerror = () => settle(false)
-        socket.onclose = () => settle(false)
+        if (question) socket.onopen = () => socket.send(Message.encode(question).finish().slice())
+        socket.onmessage = event => {
+            const answer = read(decoded(event.data))
+            if (answer !== undefined) settle(answer)
+        }
+        socket.onerror = () => settle(null)
+        socket.onclose = () => settle(null)
     })
 
 /**
@@ -147,6 +180,12 @@ const answersHttp = async (address: string, timeoutMs: number, signal?: AbortSig
 export const robotAnswersAt = async (address: string, signal?: AbortSignal) =>
     (await answersHttp(address, SWEEP_TIMEOUT_MS, signal)) &&
     (await probeAddress(address, CONFIRM_TIMEOUT_MS, signal))
+
+/** Whether a saved robot is at one of its addresses, and not another that got the address since. */
+export const savedRobotAnswersAt = async ({ id }: Robot, address: string) =>
+    id === null ?
+        robotAnswersAt(address)
+    :   (await answersHttp(address, SWEEP_TIMEOUT_MS)) && (await deviceIdAt(address)) === id
 
 export type CandidateStatus = {
     address: string

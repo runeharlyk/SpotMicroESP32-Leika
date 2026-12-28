@@ -39,7 +39,8 @@ class OtaSession {
   public:
     static constexpr uint32_t TIMEOUT_MS = 30000;
 
-    explicit OtaSession(OtaFlash &flash) : flash_(flash) {}
+    /** `board` is the env this firmware was built for: an image that names another is refused. */
+    OtaSession(OtaFlash &flash, const char *board) : flash_(flash), board_(board) {}
 
     OtaReply start(uint32_t size, bool deactivated, int client, uint32_t nowMs) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -70,8 +71,10 @@ class OtaSession {
         if (written_ < ota_image::HEAD_SIZE) {
             const size_t taken = std::min<size_t>(size, ota_image::HEAD_SIZE - written_);
             std::memcpy(head_ + written_, data, taken);
-            if (written_ + taken == ota_image::HEAD_SIZE && !ota_image::isAppImage(head_, ota_image::HEAD_SIZE))
-                return abort(NOT_AN_APP);
+            if (written_ + taken == ota_image::HEAD_SIZE) {
+                if (!ota_image::isAppImage(head_)) return abort(NOT_AN_APP);
+                if (ota_image::isForAnotherBoard(head_, board_)) return abort({415, "The image is for another board"});
+            }
         }
         if (!flash_.write(data, size)) return abort({500, "Writing the update slot failed"});
         written_ += size;
@@ -118,6 +121,7 @@ class OtaSession {
     }
 
     OtaFlash &flash_;
+    const char *const board_;
     std::mutex mutex_;
     std::atomic<bool> running_ = false;
     int client_ = -1;

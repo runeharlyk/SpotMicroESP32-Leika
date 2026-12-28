@@ -6,6 +6,7 @@
 #include <esp_system.h>
 #include <mdns.h>
 #include <peripherals/i2c_bus.h>
+#include <template/held_saves.h>
 #include <utils/cpu_usage.h>
 #include <utils/task_stacks.h>
 #include <atomic>
@@ -46,6 +47,7 @@ static const char *TAG = "SystemService";
 
 void reset() {
     ESP_LOGI(TAG, "Resetting device");
+    held_saves::drop();
     DIR *dir = opendir(FS_CONFIG_DIRECTORY);
     if (dir) {
         struct dirent *entry;
@@ -74,6 +76,7 @@ void prepareRestart() {
 
 void restart() {
     ESP_LOGI(TAG, "Restarting");
+    held_saves::writeAll();
     if (!restartTimer || esp_timer_start_once(restartTimer, RESTART_DELAY_US) != ESP_OK) esp_restart();
 }
 
@@ -181,7 +184,7 @@ void countFailedAllocations() {
     heap_caps_register_failed_alloc_callback([](size_t, uint32_t, const char *) { failedAllocations++; });
 }
 
-void getAnalytics(socket_message_AnalyticsData &analytics) {
+void getAnalytics(socket_message_AnalyticsData &analytics, const ControlPacer &controlPacer) {
     size_t fs_total = 0, fs_used = 0;
     esp_littlefs_info("spiffs", &fs_total, &fs_used);
 
@@ -202,6 +205,8 @@ void getAnalytics(socket_message_AnalyticsData &analytics) {
     analytics.cpu0_usage = cpuUsage.core(0);
     analytics.cpu1_usage = cpuUsage.core(1);
     analytics.cpu_usage = cpuUsage.total();
+    analytics.control_ticks = controlPacer.ticks();
+    analytics.control_ticks_late = controlPacer.lateTicks();
 
     const auto devices = I2CBus::instance().errors();
     const size_t count = std::min(devices.size(), std::size(analytics.i2c_errors));

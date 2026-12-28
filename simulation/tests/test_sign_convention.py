@@ -1,6 +1,6 @@
 """The body-frame sign convention against platform_shared/sign_convention.json, which the firmware's host test
 (esp32/test/host/sign_convention_test.cpp) and the app's sign-convention.spec.ts pass too: on the NumPy port of the
-firmware's gait and odometry, on the client's stick mapping, and on goal moves in MuJoCo. The port has no STAND sticks
+firmware's gait, on the client's stick mapping, and on goal moves in MuJoCo. The port has no STAND sticks
 and turns the body only by the levelling's omega and psi, so the stand rows and the phi attitude are the firmware's and
 the app's to check. docs/conventions.md derives the signs."""
 import json
@@ -13,10 +13,8 @@ import pytest
 from src.leika import Robot
 from src.leika import speed_model
 from src.leika.backends.base import Velocity
-from src.leika.backends.sim import MODEL_TO_FIRMWARE, TO_FIRMWARE_FEET
 from src.leika.constants import Gait
 from src.robot import firmware_gait as fg
-from src.robot.firmware_odometry import FusedOdometry
 from src.robot.stand_compensation import MODEL_TO_REP, apply_firmware_attitude
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[2] / "platform_shared" / "sign_convention.json").read_text())
@@ -85,14 +83,13 @@ def test_the_levellings_attitude_rotates_the_body_with_the_fixture_signs(name):
 
 def _walk(command: dict):
     """The sticks held in the port as the simulation's control tick holds them, from a stand: the mean per-tick
-    displacement of each planted foot (forward, left; firmware leg order) and the odometry over the ticks."""
+    displacement of each planted foot (forward, left; firmware leg order)."""
     stick = command["stick"]
     sticks = speed_model.Sticks(stick["lx"], stick["ly"], stick["rx"])
     gait = fg.GaitState()
     fg.set_mode(gait, fg.TROT)
     controller = fg.GaitController()
     body = fg.BodyState()
-    odometry = FusedOdometry()
     dt = WALK["dt_s"]
 
     def tick():
@@ -100,12 +97,10 @@ def _walk(command: dict):
         controller.step(gait, dt)
         controller.generate_feet(gait, body)
         stance = controller.stance(gait)
-        odometry.update((body.feet + TO_FIRMWARE_FEET) @ MODEL_TO_FIRMWARE.T, stance, dt=dt)
         return _rep(body.feet), stance[fg.FIRMWARE_ORDER]
 
     for _ in range(WALK["settle_ticks"]):
         feet, stance = tick()
-    odometry.reset()
     total, planted = np.zeros((4, 2)), np.zeros(4, dtype=int)
     for _ in range(WALK["ticks"]):
         before, was = feet, stance
@@ -113,24 +108,15 @@ def _walk(command: dict):
         both = was & stance
         total[both] += (feet - before)[both, :2]
         planted += both
-    return total / np.maximum(planted, 1)[:, None], planted, odometry
+    return total / np.maximum(planted, 1)[:, None], planted
 
 
 @pytest.mark.parametrize("name", list(COMMANDS))
 def test_the_port_moves_each_stance_foot_with_the_fixture_signs(name):
-    foot, planted, _ = _walk(COMMANDS[name])
+    foot, planted = _walk(COMMANDS[name])
     for i, leg in enumerate(LEGS):
         assert planted[i] > 0, leg["name"]
         assert [_sign(v, WALK["zero_m_per_tick"]) for v in foot[i]] == COMMANDS[name]["stance_foot_sign"][i], leg["name"]
-
-
-@pytest.mark.parametrize("name", list(COMMANDS))
-def test_the_ported_odometry_follows_the_walk_with_the_fixture_signs(name):
-    _, _, odometry = _walk(COMMANDS[name])
-    e = odometry.estimate
-    expected = COMMANDS[name]["odometry_sign"]
-    assert [_sign(e.x, WALK["zero_m"]), _sign(e.y, WALK["zero_m"]), _sign(e.yaw, WALK["zero_rad"])] == expected
-    assert _sign(odometry.kinematic_yaw, WALK["zero_rad"]) == expected[2]
 
 
 # The client walks a velocity on the sticks the speed model finds for it, and reads the velocity sticks walk from it.
@@ -167,7 +153,7 @@ def test_a_goal_move_walks_with_the_fixture_sticks_and_ends_on_its_side(robot, m
 
     def sleep(seconds):
         if not first_sticks:
-            first_sticks.append(backend._sticks)
+            first_sticks.append(backend._now)
         tick(seconds)
 
     monkeypatch.setattr(backend, "sleep", sleep)

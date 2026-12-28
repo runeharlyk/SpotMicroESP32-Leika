@@ -61,11 +61,14 @@ static std::vector<Vector> readVectors(const char *path) {
         Vector v;
         v.name = after(json, "\"name\":", '"', '"', at);
         v.stream = fromHex(after(json, "\"stream\":", '"', '"', at));
-        for (const std::string &hex : strings(after(json, "\"frames\":", '[', ']', at))) v.frames.push_back(fromHex(hex));
+        for (const std::string &hex : strings(after(json, "\"frames\":", '[', ']', at)))
+            v.frames.push_back(fromHex(hex));
         const size_t lines = json.find("\"lines\":", at) + 8;
         v.compareLines = json.compare(json.find_first_not_of(' ', lines), 4, "null") != 0;
-        if (v.compareLines) v.lines = strings(after(json, "\"lines\":", '[', ']', at));
-        else at = lines + 5;
+        if (v.compareLines)
+            v.lines = strings(after(json, "\"lines\":", '[', ']', at));
+        else
+            at = lines + 5;
         vectors.push_back(v);
     }
     return vectors;
@@ -80,7 +83,8 @@ static Decoded decode(const Bytes &stream, size_t chunk) {
     Decoded out;
     serial_frame::Decoder decoder([&](const uint8_t *m, size_t n) { out.frames.emplace_back(m, m + n); },
                                   [&](const std::string &line) { out.lines.push_back(line); });
-    for (size_t i = 0; i < stream.size(); i += chunk) decoder.feed(stream.data() + i, std::min(chunk, stream.size() - i));
+    for (size_t i = 0; i < stream.size(); i += chunk)
+        decoder.feed(stream.data() + i, std::min(chunk, stream.size() - i));
     return out;
 }
 

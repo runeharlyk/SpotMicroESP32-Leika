@@ -1,8 +1,9 @@
 <script lang="ts">
     import { onDestroy } from 'svelte'
     import { robotHttpUrl } from '$lib/stores'
+    import { reachedAddress } from '$lib/services/robot-link'
 
-    let source = $state(robotHttpUrl('/api/camera/stream'))
+    let source = $derived(robotHttpUrl('/api/camera/stream', $reachedAddress))
 
     onDestroy(() => (source = '#'))
 </script>

@@ -15,6 +15,8 @@ Open [runeharlyk.github.io/SpotMicroESP32-Leika](https://runeharlyk.github.io/Sp
 The robot has no TLS, so the browser must allow an https page to reach `ws://` addresses.
 Chromium does this for private IPs and `.local` names once you grant local network access.
 Firefox and Safari block it, which leaves Bluetooth as the only link.
+The browser can install it as an app, and after the first visit it opens without the internet, as on the robot's own access point.
+The simulation and the 3D models work offline once they were used online; after an update of the app, use them online once more.
 
 **Development server.**
 Use the following commands to launch the development server with Vite, enabling instant updates:
@@ -27,7 +29,7 @@ pnpm dev
 ```
 
 `pnpm proto` generates the protobuf bindings and needs `protoc` on `PATH`.
-`pnpm dev` builds the simulation models first, and serves the app on all interfaces.
+`pnpm dev` builds the simulation models and its motion code first, which needs Emscripten (see [Developing](6_developing.md)), and serves the app on all interfaces.
 Vite typically runs on port 5173, and can be accessed locally at [localhost:5173](http://localhost:5173/).
 
 [Download the pnpm package manager from pnpm.io](https://pnpm.io/installation)

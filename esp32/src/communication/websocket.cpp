@@ -44,9 +44,7 @@ uint32_t Websocket::session(int cid) {
     return session;
 }
 
-bool Websocket::isSession(int cid, uint32_t session) {
-    return session != 0 && this->session(cid) == session;
-}
+bool Websocket::isSession(int cid, uint32_t session) { return session != 0 && this->session(cid) == session; }
 
 esp_err_t Websocket::onFrame(httpd_req_t* req, httpd_ws_frame_t* frame) {
     if (frame->type != HTTPD_WS_TYPE_BINARY) {

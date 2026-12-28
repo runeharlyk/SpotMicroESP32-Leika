@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { apiLocation, pairing, robotSocketUrl, socket, startPairing } from '$lib/stores'
+    import { apiLocation, pairing, socket, startPairing } from '$lib/stores'
+    import { connectRobot } from '$lib/services/robot-link'
     import { telemetry } from '$lib/stores/telemetry'
     import { isBluetoothSupported } from '$lib/transport/ble-adapter'
     import { Bluetooth, Connection } from '../icons'
@@ -22,8 +23,6 @@
     )
 
     const detail = $derived(!$socket || !responsive ? '' : `${$telemetry.latency} ms`)
-
-    const connectWifi = () => socket.init(robotSocketUrl())
 </script>
 
 <div class="dropdown dropdown-end">
@@ -56,7 +55,7 @@
                 placeholder={typeof window === 'undefined' ? '' : window.location.host}
                 bind:value={$apiLocation}
             />
-            <button class="btn btn-sm btn-primary" onclick={connectWifi}>Connect</button>
+            <button class="btn btn-sm btn-primary" onclick={() => connectRobot()}>Connect</button>
         </div>
 
         {#if isBluetoothSupported()}

@@ -8,11 +8,11 @@ constexpr float RAD_PER_DEG = 0.017453292f;
 
 /** One reading in the chip's own frame and SI units; the magnetometer and orientation only when the chip has them. */
 struct RawImu {
-    Vec3 accel {};          // m/s^2, specific force
-    Vec3 gyro {};           // rad/s
-    float temperature = 0;  // degrees Celsius
+    Vec3 accel {};         // m/s^2, specific force
+    Vec3 gyro {};          // rad/s
+    float temperature = 0; // degrees Celsius
     bool hasMag = false;
-    Vec3 mag {};            // microtesla, already in the accelerometer's axes
+    Vec3 mag {}; // microtesla, already in the accelerometer's axes
     bool hasOrientation = false;
     Quat quat {1, 0, 0, 0}; // the chip's own fusion, chip frame to world
 };

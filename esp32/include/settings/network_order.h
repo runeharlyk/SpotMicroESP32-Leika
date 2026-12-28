@@ -25,7 +25,8 @@ inline size_t orderBySignal(const api_WifiSettings &settings, const SeenNetwork 
         best[i] = INT_MIN;
         order[i] = i;
         for (size_t s = 0; s < seenCount; s++)
-            if (std::strcmp(settings.wifi_networks[i].ssid, seen[s].ssid) == 0) best[i] = std::max(best[i], seen[s].rssi);
+            if (std::strcmp(settings.wifi_networks[i].ssid, seen[s].ssid) == 0)
+                best[i] = std::max(best[i], seen[s].rssi);
     }
     std::stable_sort(order, order + count, [&best](uint32_t a, uint32_t b) { return best[a] > best[b]; });
     return count;

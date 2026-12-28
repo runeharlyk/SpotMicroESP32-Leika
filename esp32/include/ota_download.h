@@ -34,7 +34,7 @@ enum class OtaDownloadState : uint8_t { IDLE, DOWNLOADING, DOWNLOADED, FAILED };
  */
 class OtaDownload {
   public:
-    static constexpr int CLIENT = -2;     // socket clients count from 0, and -1 is a link that never leaves
+    static constexpr int CLIENT = -2;      // socket clients count from 0, and -1 is a link that never leaves
     static constexpr size_t URL_MAX = 255; // platform_shared/message.options
     static constexpr size_t ERROR_MAX = 63;
 

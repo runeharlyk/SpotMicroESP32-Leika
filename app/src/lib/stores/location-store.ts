@@ -8,8 +8,7 @@ export const apiLocation = EMBEDDED_BUILD ? writable('') : persistentStore('loca
 // The firmware has no TLS, so http:// and ws:// are the only schemes it answers. From an https page,
 // Chromium exempts private IPs and .local names from mixed-content blocking once the user grants
 // local network access; Firefox and Safari block them, leaving Bluetooth as the only link.
-export function robotHttpUrl(path: string): string {
-    const location = get(apiLocation)
+export function robotHttpUrl(path: string, location = get(apiLocation)): string {
     if (path.startsWith('http') || !location) return path
     return `http://${location}${path.startsWith('/') ? '' : '/'}${path}`
 }

@@ -22,9 +22,10 @@ const head = readFileSync(path.join(__dirname, 'fixtures', 'firmware-head.bin'))
 const button = (label: RegExp) =>
     [...document.body.querySelectorAll('button')].find(b => label.test(b.textContent ?? ''))!
 
-async function pick(env: string) {
+async function pick(env: string | undefined) {
     const input = document.body.querySelector<HTMLInputElement>('input[type=file]')!
-    const bytes = new Uint8Array([...head, ...new TextEncoder().encode(`\0LEIKA_ENV=${env}\0`)])
+    const marker = env ? `\0LEIKA_ENV=${env}\0` : ''
+    const bytes = new Uint8Array([...head, ...new TextEncoder().encode(marker)])
     const file = new File([bytes], 'firmware.bin')
     // jsdom's File lacks the arrayBuffer() every browser has.
     Object.defineProperty(file, 'arrayBuffer', { value: async () => bytes.buffer })
@@ -149,13 +150,21 @@ describe('Firmware page', () => {
         expect(button(/^Update$/).disabled).toBe(false)
     })
 
-    it('warns before updating with an image for another board', async () => {
+    it('does not offer an image for another board, which the robot refuses', async () => {
         open(ModesEnum.DEACTIVATED)
         await pick('seeed-xiao-esp32s3')
 
         expect(document.body.textContent).toMatch(
             "This image is for seeed-xiao-esp32s3, not for this robot's esp32-wroom-camera"
         )
+        expect(button(/^Update/)).toBeUndefined()
+    })
+
+    it('warns before updating with an image that names no board', async () => {
+        open(ModesEnum.DEACTIVATED)
+        await pick(undefined)
+
+        expect(document.body.textContent).toMatch('This image does not say which board it is for')
         expect(button(/Update anyway/).disabled).toBe(false)
     })
 })

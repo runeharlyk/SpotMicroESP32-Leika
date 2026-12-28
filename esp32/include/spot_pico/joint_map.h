@@ -19,7 +19,8 @@ namespace spot_pico {
 constexpr float IK_SIGN[12] = {-1, 1, -1, -1, 1, 1, -1, 1, -1, -1, 1, 1};
 constexpr float OFFSET_DEG[12] = {7.3f, 54.6f, 101.2f, 6.0f, 52.9f, -99.4f, 5.8f, 54.4f, 100.4f, 6.7f, 50.6f, -98.1f};
 
-/** spot_pico joint angles (rad, legs fr, fl, rr, rl) to the firmware's IK-space angles (degrees, legs FL, FR, RL, RR). */
+/** spot_pico joint angles (rad, legs fr, fl, rr, rl) to the firmware's IK-space angles (degrees, legs FL, FR, RL, RR).
+ */
 inline void firmwareAngles(const float q[12], float degrees[12]) {
     for (int fw = 0; fw < LEG_COUNT; ++fw) {
         const int leg = FIRMWARE_TO_SIM_LEG[fw];

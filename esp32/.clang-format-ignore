@@ -1,0 +1,4 @@
+# Written by scripts, which own their layout.
+test/host/spot_pico_golden.h
+test/host/walk_nn_golden.h
+test/host/fixtures/policy/leika_policy.h

@@ -28,6 +28,7 @@ from .base import (
 
 KEEPALIVE_S = 0.1
 MODE_TIMEOUT_S = 3.0
+LEG_MODES = (Mode.REST, Mode.STAND, Mode.WALK, Mode.WALK_NN)
 REQUEST_TIMEOUT_S = 5.0
 SILENCE_S = 3.0  # telemetry arrives every 100 ms: this long without a frame means the link is gone
 NO_STICKS = speed_model.Sticks(0.0, 0.0, 0.0)
@@ -289,6 +290,9 @@ class RealBackend:
     def set_mode(self, mode: Mode) -> None:
         self._run(self._send(pb.Message(mode=pb.ModeData(mode=mode.value))), REQUEST_TIMEOUT_S)
         self._wait(lambda: self._tick.mode == mode.value, MODE_TIMEOUT_S, f"the robot did not report {mode.name}")
+        if mode in LEG_MODES:
+            # The robot switches limp servos on one after another and moves once they all are; one still off has PWM 0.
+            self._wait(lambda: 0 not in self._tick.pwm, MODE_TIMEOUT_S, "the robot did not switch its servos on")
 
     def set_gait(self, gait: Gait) -> None:
         if gait is Gait.AUTO:

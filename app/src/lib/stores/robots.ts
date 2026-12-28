@@ -111,7 +111,7 @@ export const identify = (address: string, identity: RobotIdentity) => {
     }
 
     // Addresses proven to reach this robot leave any entry that held them before.
-    const proven = [address, ...[ownMdnsName(identity)].filter(name => name !== null)]
+    const proven = [...new Set([address, ownMdnsName(identity) ?? address])]
 
     robots.update(list => {
         const known = list.find(robot => robot.id === identity.deviceId)
@@ -149,6 +149,41 @@ export const identify = (address: string, identity: RobotIdentity) => {
         if (!placed) next.push(identified)
         return next
     })
+}
+
+const MDNS_NAME = /^[^.:]+\.local$/i
+// Not 192.168.4.1, where every robot answers on its own access point.
+const STATION_IP = /^(?!192\.168\.4\.1$)\d{1,3}(\.\d{1,3}){3}$/
+
+/**
+ * Moves a saved robot to the mDNS name or the IP it says it now has, in place of the ones it had; returns those. The
+ * IP the link is up at stays, as a robot with an access point has two. A name is only taken in place of another, and
+ * not from another saved robot, since several robots may share one.
+ */
+export const relocate = (id: string, address: string, reachedAt: string): string[] => {
+    const list = get(robots)
+    const robot = list.find(saved => saved.id === id)
+    if (!robot) return []
+    const isName = MDNS_NAME.test(address)
+    if (!isName && !STATION_IP.test(address)) return []
+
+    const left = robot.addresses.filter(
+        held =>
+            held !== address &&
+            (isName ? MDNS_NAME.test(held) : STATION_IP.test(held) && held !== reachedAt)
+    )
+    const heldByAnother = list.some(saved => saved !== robot && saved.addresses.includes(address))
+    if (isName && (!left.length || heldByAnother)) return []
+    if (!left.length && robot.addresses.includes(address)) return []
+
+    const addresses = robot.addresses.map(held => (left.includes(held) ? address : held))
+    const moved: Robot = {
+        ...robot,
+        addresses: [...new Set([...addresses, address])],
+        lastAddress: left.includes(robot.lastAddress) ? address : robot.lastAddress
+    }
+    robots.set(list.map(saved => (saved === robot ? moved : withoutAddress(saved, address))))
+    return left
 }
 
 export const forgetRobot = (forgotten: Robot) =>

@@ -4,11 +4,12 @@
 // controller message on, as the app's sticks reach them. The same file the firmware's host test
 // (esp32/test/host/sign_convention_test.cpp) and the simulation's test_sign_convention.py read;
 // docs/conventions.md derives the signs.
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { ControllerData, ModesEnum } from '../../src/lib/platform_shared/message'
-import { FirmwareMotion } from '../../src/lib/simulation/firmware/motion'
+import { FirmwareMotion, LEVEL, loadMotion } from '../../src/lib/simulation/firmware/motion'
+import type { MotionModule } from '../../src/lib/simulation/firmware/motion_wasm.mjs'
 import {
     BodyState,
     bodyRotation,
@@ -152,7 +153,12 @@ const poseOverFeet = (feet: number[][], rest: number[][]) => {
     }
 }
 
-describe('sign convention: the firmware port', () => {
+describe("sign convention: the firmware's motion code", () => {
+    let wasm: MotionModule
+    beforeAll(async () => {
+        wasm = await loadMotion()
+    })
+
     it.each(VARIANTS)('puts every leg of %s on its fixture side', variant => {
         const cfg = kinConfig(variant)
         legs.forEach((leg, i) => {
@@ -183,11 +189,11 @@ describe('sign convention: the firmware port', () => {
         })
 
         it.each(stand.sticks)('shifts and rotates a standing body for the $name', row => {
-            const motion = new FirmwareMotion(variant)
+            const motion = new FirmwareMotion(wasm, variant)
             const hold = (stick: Stick) => {
                 motion.handleInput(controller(stick))
                 for (let tick = 0; tick < stand.settle_ticks; tick++)
-                    motion.update(walk.dt_s, [0, 0])
+                    motion.update(walk.dt_s, LEVEL)
                 return bodyFrameFeet(cfg, motion.body)
             }
             motion.setMode(ModesEnum.STAND)
@@ -202,14 +208,14 @@ describe('sign convention: the firmware port', () => {
         })
 
         it.each(walk.commands)('moves each stance foot for the $name', command => {
-            const motion = new FirmwareMotion(variant)
+            const motion = new FirmwareMotion(wasm, variant)
             motion.setMode(ModesEnum.STAND)
             motion.handleInput(controller({ lx: 0, ly: 0, rx: 0 }))
-            for (let tick = 0; tick < walk.settle_ticks; tick++) motion.update(walk.dt_s, [0, 0])
+            for (let tick = 0; tick < walk.settle_ticks; tick++) motion.update(walk.dt_s, LEVEL)
             motion.setMode(ModesEnum.WALK)
             motion.handleInput(controller(command.stick))
             const step = () => {
-                motion.update(walk.dt_s, [0, 0])
+                motion.update(walk.dt_s, LEVEL)
                 const feet = bodyFrameFeet(cfg, motion.body)
                 const ground = Math.min(...feet.map(foot => foot[2]))
                 return { feet, planted: feet.map(foot => foot[2] - ground < LIFTED_M) }

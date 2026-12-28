@@ -1,5 +1,6 @@
 #pragma once
 
+#include <template/held_saves.h>
 #include <template/stateful_service.h>
 #include <template/state_result.h>
 #include <filesystem.h>
@@ -82,7 +83,8 @@ class FSPersistencePB {
 
     void enableUpdateHandler() {
         if (!_updateHandlerId) {
-            _updateHandlerId = _statefulService->addUpdateHandler([&](const std::string &originId) { writeToFS(); });
+            _updateHandlerId = _statefulService->addUpdateHandler(
+                [this](const std::string &) { held_saves::save(this, [this] { writeToFS(); }); });
         }
     }
 
@@ -111,9 +113,8 @@ class FSPersistencePB {
             ESP_LOGE(TAG_PERSISTENCE, "Failed to decode %s: %s", _filePath, PB_GET_ERROR(&stream));
             return false;
         }
-        return _statefulService->updateWithoutPropagation([this, &protoMsg](T &state) {
-            return _stateUpdater(protoMsg, state);
-        }) != StateUpdateResult::ERROR;
+        return _statefulService->updateWithoutPropagation(
+                   [this, &protoMsg](T &state) { return _stateUpdater(protoMsg, state); }) != StateUpdateResult::ERROR;
     }
 
     // A file that is there but does not load was written by a firmware that stored the settings

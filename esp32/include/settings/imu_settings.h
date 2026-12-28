@@ -31,8 +31,8 @@ inline bool validImuSettings(const api_ImuSettings &settings) {
     const float det = softIron[0] * (softIron[4] * softIron[8] - softIron[5] * softIron[7]) -
                       softIron[1] * (softIron[3] * softIron[8] - softIron[5] * softIron[6]) +
                       softIron[2] * (softIron[3] * softIron[7] - softIron[4] * softIron[6]);
-    const bool offsetFinite =
-        std::all_of(std::begin(settings.mag_offset), std::end(settings.mag_offset), [](float v) { return isFinite(v); });
+    const bool offsetFinite = std::all_of(std::begin(settings.mag_offset), std::end(settings.mag_offset),
+                                          [](float v) { return isFinite(v); });
     return isRotation(toMat3(settings.mounting), 1e-3f) && isRotation(toMat3(settings.mag_alignment), 1e-3f) &&
            isFinite(det) && std::fabs(det) > 1e-3f && offsetFinite && settings.fusion_gain > 0 &&
            settings.fusion_gain <= 1;

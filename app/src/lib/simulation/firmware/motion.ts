@@ -1,215 +1,183 @@
 import {
-    AnimationState,
     AnimationStatus,
+    ControllerData,
+    KinematicsVariant,
     ModesEnum,
     WalkGaits,
-    type AnimationParam,
-    type ControllerData
+    type AnimationParam
 } from '$lib/platform_shared/message'
-import type { Animation } from '$lib/platform_shared/animation'
-import {
-    Player,
-    PlayerState,
-    addFootOffset,
-    capturePose,
-    poseToAngles,
-    toBodyState
-} from '$lib/animation/player'
-import { kinConfig, type KinConfig, type Variant } from './kin-config'
-import { BodyState, inverseKinematics } from './kinematics'
-import { MotionState, RestState, StandState, WalkState, type CommandMsg } from './states'
+import { Animation } from '$lib/platform_shared/animation'
+import type { Variant } from './kin-config'
+import type { BodyState } from './kinematics'
+import type { MotionModule } from './motion_wasm.mjs'
 
-// MotionService (esp32/src/motion.cpp): servo direction per joint, and the change below which an
-// angle is not re-sent.
-export const DIR = [1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1]
-export const ANGLE_EPSILON = 0.1
-
-/** AnimateState (motion_states/animate_state.h) playing a clip, with the player the editor's preview uses. */
-class Animate {
-    player: Player
-    pending: { clip: Animation; params: AnimationParam[] } | undefined
-    name = ''
-    clampedMask = 0
-
-    constructor(private readonly cfg: KinConfig) {
-        this.player = new Player(cfg)
-    }
-
-    stop() {
-        this.pending = undefined
-        this.player.stop()
-    }
-
-    abandon() {
-        this.pending = undefined
-        this.player = new Player(this.cfg)
-    }
-
-    finished() {
-        return !this.pending && this.player.state === PlayerState.IDLE
-    }
-
-    /** The clip's angles (deg, IK order) for one tick; the body follows, so the next state starts where it left. */
-    step(body: BodyState, dt: number): number[] {
-        if (this.pending) {
-            const { clip, params } = this.pending
-            this.player.play(clip, params, capturePose(this.cfg, body, body.ym), body.ym)
-            this.name = clip.name
-            this.pending = undefined
-        }
-        const pose = this.player.update(dt)
-        const base = this.player.base()
-        Object.assign(body, toBodyState(this.cfg, pose.body, base))
-        pose.legs.forEach((leg, i) => {
-            if (!leg.joints) addFootOffset(body, i, leg.v)
-        })
-        const { angles, mask } = poseToAngles(this.cfg, pose, base)
-        this.clampedMask = mask
-        return angles
-    }
+/** The IMU as the firmware reads it: REP-103 angles in radians, and the gyro's rates in rad/s since the last tick. */
+export interface ImuReading {
+    roll: number
+    pitch: number
+    gyro: [x: number, y: number, z: number]
 }
 
+export const LEVEL: ImuReading = { roll: 0, pitch: 0, gyro: [0, 0, 0] }
+
+// The places of MotionSnapshot's four-byte fields (esp32/test/host/motion_api.cpp).
+const FIELD = {
+    angles: 0,
+    mode: 12,
+    walkedGait: 14,
+    clipState: 21,
+    clipTime: 22,
+    clipClamped: 23,
+    body: 24,
+    feet: 30
+} as const
+const FIELDS = 42
+
+let loading: Promise<MotionModule> | undefined
+
+/** The firmware's motion code, loaded once per page; a failed load is tried again. */
+export const loadMotion = () =>
+    (loading ??= import('./motion_wasm.mjs')
+        .then(({ default: create }) => create())
+        .catch(error => {
+            loading = undefined
+            throw error
+        }))
+
 /**
- * Port of the firmware's MotionService for one kinematics variant: mode, gait, controller input and clips
- * in, servo-convention joint angles (degrees) out, one call per control tick.
- * tests/unit/firmware-motion.spec.ts pins it to the firmware headers.
+ * The firmware's MotionService (esp32/src/motion.cpp) for one kinematics variant: mode, gait, controller input and
+ * clips in, servo-convention joint angles (degrees) out, one call per control tick. What is asked for holds at once,
+ * and moves the legs from the next tick on.
  */
 export class FirmwareMotion {
-    readonly cfg: KinConfig
-    body: BodyState
-    private readonly rest: RestState
-    private readonly stand: StandState
-    private readonly walk: WalkState
-    private readonly animate: Animate
-    private state: MotionState | Animate | null = null
-    private currentMode = ModesEnum.DEACTIVATED
-    private returnMode = ModesEnum.DEACTIVATED
-    private angles = new Array(12).fill(0)
-    /** The last input, which a state taking over follows from its first tick (MotionService::setState). */
-    private command: CommandMsg | null = null
+    private readonly robot: number
+    private input = ControllerData.create()
+    private driven = false
+    private imu = LEVEL
+    private clip = ''
+    private floats = new Float32Array(FIELDS)
+    private integers = new Int32Array(FIELDS)
 
-    constructor(variant: Variant) {
-        this.cfg = kinConfig(variant)
-        this.body = new BodyState(this.cfg)
-        this.rest = new RestState(this.cfg)
-        this.stand = new StandState(this.cfg)
-        this.walk = new WalkState(this.cfg)
-        this.animate = new Animate(this.cfg)
+    constructor(
+        private readonly wasm: MotionModule,
+        variant: Variant
+    ) {
+        this.robot = wasm._motion_new(KinematicsVariant[variant])
+        this.tick(0)
+    }
+
+    /** Gives its memory back; nothing may be called after. */
+    dispose() {
+        this.wasm._motion_free(this.robot)
     }
 
     /** The mode the robot is in: ANIMATE while a clip plays, which no request selects. */
-    get mode() {
-        return this.currentMode
+    get mode(): ModesEnum {
+        return this.integers[FIELD.mode]
     }
 
-    /** A clip is left through its exit back to stance, then the mode asked for applies; deactivating is never delayed. */
+    /** The schedule the legs walk, TROT or CRAWL, also when AUTO picked it. */
+    walkedGait(): WalkGaits {
+        return this.integers[FIELD.walkedGait]
+    }
+
+    /** The body pose and foot targets the legs were last sent to. */
+    get body(): BodyState {
+        const [omega, phi, psi, xm, ym, zm] = this.floats.subarray(FIELD.body)
+        const feet = [0, 1, 2, 3].map(foot => [
+            ...this.floats.subarray(FIELD.feet + 3 * foot, FIELD.feet + 3 * foot + 3)
+        ])
+        return { omega, phi, psi, xm, ym, zm, feet }
+    }
+
     setMode(mode: ModesEnum) {
-        if (mode === ModesEnum.ANIMATE) return
-        if (this.state === this.animate && mode !== ModesEnum.DEACTIVATED) {
-            this.returnMode = mode
-            this.animate.stop()
-            return
-        }
-        this.applyMode(mode)
+        this.wasm._motion_set_mode(this.robot, mode)
+        this.tick(0)
     }
 
-    /** Plays `clip` from the live legs on the next tick; false while the legs are unpowered, as the robot refuses it. */
+    setGait(gait: WalkGaits) {
+        this.wasm._motion_set_gait(this.robot, gait)
+        this.tick(0)
+    }
+
+    /** How fast the servos turn a joint (deg/s), which caps the walk. */
+    useServoSpeedLimit(limit: number) {
+        this.wasm._motion_servo_speed(this.robot, limit)
+    }
+
+    /** Held until the next input: every tick sends it again, as the app does before the robot's dead-man stop. */
+    handleInput(input: ControllerData) {
+        this.input = ControllerData.fromPartial(input)
+        this.driven = true
+    }
+
+    /** Plays `clip` from the live legs; false when the robot refuses it, as it does while the legs are unpowered. */
     playClip(clip: Animation, params: AnimationParam[]): boolean {
-        if (!this.state) return false
-        if (this.state !== this.animate) {
-            // A clip ends in stance: the walk resumes from STAND.
-            this.returnMode =
-                this.currentMode === ModesEnum.WALK ? ModesEnum.STAND : this.currentMode
-            this.switchTo(this.animate)
-            this.currentMode = ModesEnum.ANIMATE
-        }
-        this.animate.pending = { clip, params }
+        if (this.mode === ModesEnum.DEACTIVATED) return false
+        const { wasm } = this
+        const bytes = Animation.encode(clip).finish()
+        const count = params.length
+        const at = wasm._malloc(8 * count + bytes.length)
+        const values = at + 4 * count
+        const encoded = values + 4 * count
+        params.forEach(({ id, value }, i) => {
+            wasm.HEAP32[at / 4 + i] = id
+            wasm.HEAPF32[values / 4 + i] = value
+        })
+        wasm.HEAPU8.set(bytes, encoded)
+        const refused = wasm._motion_play(this.robot, encoded, bytes.length, at, values, count)
+        wasm._free(at)
+        if (refused) return false
+        this.clip = clip.name
+        this.tick(0)
         return true
     }
 
     stopClip() {
-        if (this.state === this.animate) this.animate.stop()
+        this.wasm._motion_stop_clip(this.robot)
+        this.tick(0)
     }
 
-    /** The status the robot broadcasts; PlayerState counts its states as AnimationState does. */
+    /** The status the robot broadcasts. */
     animationStatus(): AnimationStatus {
-        const { name, player, clampedMask } = this.animate
-        const state = player.state as number as AnimationState
-        return AnimationStatus.create({ name, state, t: player.t, clampedMask })
-    }
-
-    setGait(gait: WalkGaits) {
-        this.walk.setAutoGait(gait === WalkGaits.AUTO)
-        if (gait === WalkGaits.TROT) this.walk.selectGait(false)
-        else if (gait === WalkGaits.CRAWL) this.walk.selectGait(true)
-    }
-
-    /** MotionService::useServoSpeedLimit: how fast the servos turn a joint (deg/s), which caps the walk. */
-    useServoSpeedLimit(limit: number) {
-        this.walk.useServoSpeedLimit(limit)
-    }
-
-    /** The schedule the legs walk, TROT or CRAWL, also when AUTO picked it. */
-    walkedGait() {
-        return this.walk.crawling() ? WalkGaits.CRAWL : WalkGaits.TROT
-    }
-
-    handleInput(data: ControllerData) {
-        const cmd: CommandMsg = {
-            lx: data.left?.x ?? 0,
-            ly: data.left?.y ?? 0,
-            rx: data.right?.x ?? 0,
-            ry: data.right?.y ?? 0,
-            h: data.height,
-            s: data.speed,
-            s1: data.s1
-        }
-        this.command = cmd
-        if (this.state instanceof MotionState) this.state.handleCommand(cmd)
-    }
-
-    /**
-     * One control tick. `imu` is [roll, pitch] in radians, REP-103 (positive roll lifts the left side, positive
-     * pitch lowers the nose). The kinematics' omega and psi turn the other way from both, as in state.h.
-     */
-    update(dt: number, [roll, pitch]: [number, number]): number[] {
-        if (this.state === this.animate) {
-            const angles = this.animate.step(this.body, dt)
-            if (this.animate.finished()) this.applyMode(this.returnMode)
-            this.send(angles)
-        } else if (this.state instanceof MotionState) {
-            this.state.updateImuOffsets(-roll, -pitch)
-            this.state.step(this.body, dt)
-            this.send(inverseKinematics(this.cfg, this.body))
-        }
-        return [...this.angles]
-    }
-
-    private applyMode(mode: ModesEnum) {
-        if (this.state === this.animate) this.animate.abandon()
-        this.currentMode = mode
-        this.switchTo(
-            mode === ModesEnum.REST ? this.rest
-            : mode === ModesEnum.STAND ? this.stand
-            : mode === ModesEnum.WALK ? this.walk
-            : null
-        )
-    }
-
-    private switchTo(next: MotionState | Animate | null) {
-        if (this.state instanceof MotionState) this.state.end()
-        this.state = next
-        if (next instanceof MotionState) {
-            next.resetSmoothing()
-            next.begin()
-            if (this.command) next.handleCommand(this.command)
-        }
-    }
-
-    private send(angles: number[]) {
-        angles.forEach((angle, i) => {
-            const directed = angle * DIR[i]
-            if (Math.abs(directed - this.angles[i]) >= ANGLE_EPSILON) this.angles[i] = directed
+        return AnimationStatus.create({
+            name: this.clip,
+            state: this.integers[FIELD.clipState],
+            t: this.floats[FIELD.clipTime],
+            clampedMask: this.integers[FIELD.clipClamped]
         })
+    }
+
+    /** The joint angles last sent: legs front-left, front-right, rear-left, rear-right, each coxa, femur, tibia. */
+    angles(): number[] {
+        return [...this.floats.subarray(FIELD.angles, FIELD.angles + 12)]
+    }
+
+    /** One control tick `dt` seconds after the last. */
+    update(dt: number, imu: ImuReading): number[] {
+        this.imu = imu
+        this.tick(dt)
+        return this.angles()
+    }
+
+    // A tick of 0 s takes what was asked for and moves nothing.
+    private tick(dt: number) {
+        const { wasm, robot, input, imu } = this
+        if (this.driven)
+            wasm._motion_input(
+                robot,
+                input.left?.x ?? 0,
+                input.left?.y ?? 0,
+                input.right?.x ?? 0,
+                input.right?.y ?? 0,
+                input.height,
+                input.speed,
+                input.s1,
+                Number(input.holdHeading),
+                Number(input.climb)
+            )
+        const at = wasm._motion_tick(robot, dt, imu.roll, imu.pitch, ...imu.gyro) / 4
+        this.floats = wasm.HEAPF32.slice(at, at + FIELDS)
+        this.integers = wasm.HEAP32.slice(at, at + FIELDS)
     }
 }

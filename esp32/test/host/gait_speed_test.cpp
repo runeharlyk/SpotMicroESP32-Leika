@@ -12,12 +12,12 @@
 
 static int failures = 0;
 
-#define CHECK(condition)                                                         \
-    do {                                                                         \
-        if (!(condition)) {                                                      \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition);     \
-            failures++;                                                          \
-        }                                                                        \
+#define CHECK(condition)                                                     \
+    do {                                                                     \
+        if (!(condition)) {                                                  \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+            failures++;                                                      \
+        }                                                                    \
     } while (0)
 
 namespace {
@@ -42,8 +42,8 @@ struct Speeds {
     float cyclesPerSecond(float dt) const { return lifts > 1 ? (lifts - 1) / ((last_lift - first_lift) * dt) : 0; }
     float forwardSpeed(float dt) const { return forward_m / (ticks * dt); }
     // Every foot stayed where its leg can put it, with the knee between the bends the walk keeps it in. A straight knee
-    // is where the kinematics clamp a foot beyond reach; a knee folded further, or a hip turned past 90, has the foot at
-    // the hip, where the hip turns without bound and a joint jumps however slowly the walk goes.
+    // is where the kinematics clamp a foot beyond reach; a knee folded further, or a hip turned past 90, has the foot
+    // at the hip, where the hip turns without bound and a joint jumps however slowly the walk goes.
     bool reached = true;
 };
 
@@ -143,9 +143,19 @@ Speeds settledWalk(const KinConfig &config, Gait gait, const CommandMsg &cmd, in
 // Full sticks: the left stick to the rim in eight directions and to the corners a gamepad reaches, the right stick
 // turning either way, and both at once.
 constexpr float SQRT_HALF = 0.70710678f;
-constexpr float STICKS[][3] = {{0, 1, 0},  {0, -1, 0}, {1, 0, 0},  {-1, 0, 0}, {SQRT_HALF, SQRT_HALF, 0},
-                               {-SQRT_HALF, -SQRT_HALF, 0}, {1, 1, 0}, {-1, 1, 0}, {0, 0, 1},  {0, 0, -1},
-                               {0, 1, 1},  {1, 0, -1}, {1, 1, 1}};
+constexpr float STICKS[][3] = {{0, 1, 0},
+                               {0, -1, 0},
+                               {1, 0, 0},
+                               {-1, 0, 0},
+                               {SQRT_HALF, SQRT_HALF, 0},
+                               {-SQRT_HALF, -SQRT_HALF, 0},
+                               {1, 1, 0},
+                               {-1, 1, 0},
+                               {0, 0, 1},
+                               {0, 0, -1},
+                               {0, 1, 1},
+                               {1, 0, -1},
+                               {1, 1, 1}};
 constexpr float LEVELS[] = {0, 0.25f, 0.5f, 0.75f, 1};
 constexpr float SPEEDS[] = {0, 0.5f, 1};
 constexpr KinematicsVariant VARIANTS[] = {socket_message_KinematicsVariant_SPOTMICRO_ESP32,
@@ -167,7 +177,8 @@ void everyFullStickIsReachableAndUnderTheCap() {
                 for (const float h : LEVELS)
                     for (const float s1 : LEVELS)
                         for (const float s : SPEEDS) {
-                            const Speeds speeds = walkThere(config, gait, command(stick[0], stick[1], stick[2], h, s, s1));
+                            const Speeds speeds =
+                                walkThere(config, gait, command(stick[0], stick[1], stick[2], h, s, s1));
                             const bool fast = speeds.peak_deg_s > WalkState::MAX_JOINT_SPEED_DEG_S + ROUNDING_DEG_S;
                             if (!speeds.reached || fast)
                                 std::printf("%s %s stick %g,%g,%g h %g s %g s1 %g: %s, %.0f deg/s\n",
@@ -316,7 +327,7 @@ void aLowerSupplyCapsTheWalkFromTheNextTick() {
     Walk nominal(mini, TROT), lowered(mini, TROT);
     nominal.hold(forward, 2);
     lowered.hold(forward, 2);
-    CHECK(lowered.speeds.peak_deg_s > lowCap + ROUNDING_DEG_S);  // the full supply's walk would outrun the low cap
+    CHECK(lowered.speeds.peak_deg_s > lowCap + ROUNDING_DEG_S); // the full supply's walk would outrun the low cap
     lowered.walk.useServoSpeedLimit(servoSpeedLimit(LOW_VOLTS));
     CHECK(lowered.walk.maxJointSpeed() == lowCap);
     nominal.speeds = lowered.speeds = Speeds();
@@ -348,9 +359,10 @@ void theDefaultSupplyKeepsTheCap() {
 }
 
 void report() {
-    std::printf("variant gait s: forward full stick at h %g, s1 %g: peak deg/s, ticks clipped at %.0f deg/s, cycles/s, m/s | "
-                "every reachable full stick, h and s1: worst peak, worst clipped share, unreachable commands\n",
-                DEFAULT_H, DEFAULT_S1, SERVO_MAX_SPEED_DEG_S);
+    std::printf(
+        "variant gait s: forward full stick at h %g, s1 %g: peak deg/s, ticks clipped at %.0f deg/s, cycles/s, m/s | "
+        "every reachable full stick, h and s1: worst peak, worst clipped share, unreachable commands\n",
+        DEFAULT_H, DEFAULT_S1, SERVO_MAX_SPEED_DEG_S);
     for (const KinematicsVariant variant : VARIANTS) {
         const KinConfig &config = *kinConfigFor(variant);
         for (const Gait gait : {TROT, CRAWL}) {
@@ -361,7 +373,8 @@ void report() {
                 for (const auto &stick : STICKS)
                     for (const float h : LEVELS)
                         for (const float s1 : LEVELS) {
-                            const Speeds speeds = walkThere(config, gait, command(stick[0], stick[1], stick[2], h, s, s1));
+                            const Speeds speeds =
+                                walkThere(config, gait, command(stick[0], stick[1], stick[2], h, s, s1));
                             commands++;
                             if (!speeds.reached) {
                                 unreachable++;
@@ -379,7 +392,7 @@ void report() {
     }
 }
 
-}  // namespace
+} // namespace
 
 int main(int argc, char **argv) {
     if (argc > 1 && std::strcmp(argv[1], "report") == 0) {

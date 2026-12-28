@@ -14,8 +14,6 @@
     import LoadError from './LoadError.svelte'
     import type { AnimationStatus } from '$lib/platform_shared/message'
 
-    // The shipped firmware enables no IMU (esp32/features.ini), so Peripherals reports zero tilt.
-    const IMU_ANGLES: [number, number] = [0, 0]
     // The 3D view draws models ten times their size in metres; the simulation matches it.
     const MODEL_SCALE = 10
 
@@ -59,12 +57,13 @@
         fallen = false
         status = 'loading'
         try {
-            const [{ mujoco, scene }, model] = await Promise.all([
+            const [{ mujoco, scene }, model, driver] = await Promise.all([
                 loadSimulation(definition),
-                loadRobotModel(variant)
+                loadRobotModel(variant),
+                controller.create()
             ])
-            if (overtaken(load)) return
-            sim = new RobotSim(mujoco, scene, controller.create())
+            if (overtaken(load)) return driver.dispose?.()
+            sim = new RobotSim(mujoco, scene, driver)
             simulation.player.set(sim.clips)
             placeRobot(model, variant.modelYaw)
             lastFrame = performance.now()
@@ -120,8 +119,7 @@
         sim.setControls({
             input: get(simulation.input),
             mode: get(simulation.mode),
-            gait: get(simulation.gait),
-            imu: IMU_ANGLES
+            gait: get(simulation.gait)
         })
         sim.step((now - lastFrame) / 1000)
         lastFrame = now

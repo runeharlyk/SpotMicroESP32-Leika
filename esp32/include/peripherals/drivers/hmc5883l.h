@@ -7,7 +7,7 @@
 class HMC5883LDriver final : public MagDriver {
   public:
     static constexpr uint8_t DEFAULT_ADDR = 0x1E;
-    static constexpr float MICROTESLA_PER_LSB = 100.0f / 1090.0f;  // gain 1090 LSB per gauss
+    static constexpr float MICROTESLA_PER_LSB = 100.0f / 1090.0f; // gain 1090 LSB per gauss
 
     explicit HMC5883LDriver(uint8_t addr = DEFAULT_ADDR) : _addr(addr) {}
 
@@ -19,9 +19,9 @@ class HMC5883LDriver final : public MagDriver {
 
     bool begin() override {
         if (!identify()) return false;
-        writeReg(REG_CONFIG_A, 0x78);  // 8-sample average, 75 Hz
-        writeReg(REG_CONFIG_B, 0x20);  // +-1.3 gauss, 1090 LSB per gauss
-        writeReg(REG_MODE, 0x00);      // continuous
+        writeReg(REG_CONFIG_A, 0x78); // 8-sample average, 75 Hz
+        writeReg(REG_CONFIG_B, 0x20); // +-1.3 gauss, 1090 LSB per gauss
+        writeReg(REG_MODE, 0x00);     // continuous
         return true;
     }
 

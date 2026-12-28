@@ -76,9 +76,12 @@ std::deque<Frame> takeFrames() {
 class PipeLink : public CommAdapterBase {
   public:
     void receive(const Frame &frame) {
-        if (frame.kind == 'o') sendPong(frame.client);
-        else if (frame.kind == 'c') removeClient(frame.client);
-        else handleIncoming(frame.bytes.data(), frame.bytes.size(), frame.client);
+        if (frame.kind == 'o')
+            sendPong(frame.client);
+        else if (frame.kind == 'c')
+            removeClient(frame.client);
+        else
+            handleIncoming(frame.bytes.data(), frame.bytes.size(), frame.client);
     }
 
   protected:
@@ -157,8 +160,7 @@ void sendTelemetryHeader(int clientId) {
     header.has_servo_settings = true;
     servoController.protoHandler.read(header.servo_settings);
     header.batch_ticks = Telemetry::BATCH_TICKS;
-    std::copy(std::begin(JOINT_DIRECTION), std::end(JOINT_DIRECTION),
-              header.joint_direction);
+    std::copy(std::begin(JOINT_DIRECTION), std::end(JOINT_DIRECTION), header.joint_direction);
     pipeLink.emit(header, clientId);
 }
 
@@ -239,6 +241,7 @@ void streamTelemetry() {
 void controlTick(uint32_t seq, int64_t previousStart, int64_t start) {
     const ImuSample imu = levelImu(start);
     motionService.useServoSpeedLimit(servoController.speedLimit());
+    motionService.holdStill(servoController.startingUp());
     motionService.update(imu, eGestureNone);
     if (motionService.takeModeApplied())
         motionService.isActive() ? servoController.activate() : servoController.deactivate();
@@ -248,7 +251,8 @@ void controlTick(uint32_t seq, int64_t previousStart, int64_t start) {
     const int64_t written = esp_timer_get_time();
     if (telemetry.recording()) {
         static socket_message_TickSample tick;
-        fillTickSample(tick, {seq, start, previousStart, computed, written}, imu, write, motionService, servoController);
+        fillTickSample(tick, {seq, start, previousStart, computed, written}, imu, write, motionService,
+                       servoController);
         telemetry.record(tick);
     }
 }
@@ -256,10 +260,13 @@ void controlTick(uint32_t seq, int64_t previousStart, int64_t start) {
 // Windows sleeps in 15.6 ms steps but for a high-resolution timer.
 void sleepUntil(std::chrono::steady_clock::time_point wake) {
 #ifdef _WIN32
-    static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    static HANDLE timer =
+        CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     LARGE_INTEGER due;
-    due.QuadPart = -std::chrono::duration_cast<std::chrono::nanoseconds>(wake - std::chrono::steady_clock::now()).count() / 100;
-    if (due.QuadPart < 0 && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, INFINITE);
+    due.QuadPart =
+        -std::chrono::duration_cast<std::chrono::nanoseconds>(wake - std::chrono::steady_clock::now()).count() / 100;
+    if (due.QuadPart < 0 && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+        WaitForSingleObject(timer, INFINITE);
 #else
     std::this_thread::sleep_until(wake);
 #endif
@@ -309,12 +316,14 @@ int main(int argc, char **argv) {
         fflush(stdout);
         {
             std::lock_guard<std::mutex> lock(fake_i2c::mutex);
-            fake_i2c::written.clear();  // the fake keeps every transaction for the tests; nothing reads them here
+            fake_i2c::written.clear(); // the fake keeps every transaction for the tests; nothing reads them here
         }
         // As the firmware's loop: an overrun starts the schedule afresh rather than catching up.
         wake += PERIOD;
-        if (steady_clock::now() > wake) wake = steady_clock::now();
-        else sleepUntil(wake);
+        if (steady_clock::now() > wake)
+            wake = steady_clock::now();
+        else
+            sleepUntil(wake);
     }
     reader.join();
     return 0;

@@ -4,8 +4,7 @@ import { derived, get, writable, type Writable } from 'svelte/store'
 import { resolve } from '$app/paths'
 import { socket } from './socket'
 import { robotRequest } from '$lib/robot-request'
-import { apiLocation } from './location-store'
-import { identify } from './robots'
+import { isRobotWanted } from '$lib/services/robot-link'
 import { knownVariant } from '$lib/kinematics-variants'
 import type { FeaturesDataResponse } from '$lib/platform_shared/message'
 
@@ -21,11 +20,7 @@ export const connectionFeatures = writable<FeaturesDataResponse | null>(null)
 
 /** Records what the connected robot reported about itself: its feature flags and its identity. */
 export function applyFeatures(features: FeaturesDataResponse) {
-    connectionFeatures.set(features)
-    useFeatureFlags().set(features as unknown as Record<string, boolean | string>)
-    // A Bluetooth session has no network address to file the robot under.
-    if (get(socket.transport) !== 'websocket') return
-    identify(get(apiLocation) || window.location.host, {
+    const wanted = isRobotWanted({
         deviceId: features.deviceId,
         name: features.robotName,
         variant: features.variant,
@@ -34,6 +29,9 @@ export function applyFeatures(features: FeaturesDataResponse) {
         buildTarget: features.firmwareBuiltTarget,
         servosCalibrated: features.servosCalibrated
     })
+    if (!wanted) return
+    connectionFeatures.set(features)
+    useFeatureFlags().set(features as unknown as Record<string, boolean | string>)
 }
 
 // Each connection may be a different robot, so the flags are fetched again on every open.

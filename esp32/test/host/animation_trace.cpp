@@ -19,7 +19,7 @@ struct Case {
     const char *label;
     anim::Clip clip;
     std::vector<anim::ParamValue> params;
-    int stopAt = -1;  // the tick before whose update stop() is called, or none
+    int stopAt = -1; // the tick before whose update stop() is called, or none
 };
 
 const KinConfig *configNamed(const char *name) {
@@ -182,7 +182,7 @@ void printClip(const anim::Clip &c) {
     printf("]}");
 }
 
-}  // namespace
+} // namespace
 
 int main(int argc, char **argv) {
     const KinConfig *config = argc > 1 ? configNamed(argv[1]) : nullptr;
@@ -200,7 +200,8 @@ int main(int argc, char **argv) {
         {"wave at its defaults", builtin("wave"), {}},
         {"mixed foot and joint targets", mixed(kin, *config), {}},
         {"loop, stopped", looping(), {}, 260},
-        {"repeat at speed 1.5 and a ride height", repeating(*config),
+        {"repeat at speed 1.5 and a ride height",
+         repeating(*config),
          {{anim::SPEED, 1.5f}, {anim::BODY_Z, 1.3f}, {anim::REPEAT, 2}}},
         {"stretch past reach", stretching(*config), {}},
     };

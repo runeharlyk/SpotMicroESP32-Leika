@@ -60,8 +60,9 @@ static Settings withPins(int sda, int scl, int frequency = 100000) {
 
 struct Robot {
     StatefulService<Settings> service;
-    FSPersistencePB<Settings> persistence {readSettings, updateSettings, &service, FILE_PATH,
-                                           api_PeripheralSettings_fields, api_PeripheralSettings_size, defaults()};
+    FSPersistencePB<Settings> persistence {
+        readSettings, updateSettings, &service, FILE_PATH, api_PeripheralSettings_fields, api_PeripheralSettings_size,
+        defaults()};
     StatefulProtoHandler<Settings, Settings> protoHandler {readSettings, updateSettings, &service,
                                                            api_PeripheralSettings_fields};
     int reconfigurations = 0;
@@ -178,8 +179,9 @@ static void settingsStoredAsZeroBytesLoad() {
     fresh();
     write(FILE_PATH, {});
     StatefulService<Settings> service;
-    FSPersistencePB<Settings> persistence {readSettings, acceptSettings, &service, FILE_PATH,
-                                           api_PeripheralSettings_fields, api_PeripheralSettings_size, defaults()};
+    FSPersistencePB<Settings> persistence {
+        readSettings, acceptSettings, &service, FILE_PATH, api_PeripheralSettings_fields, api_PeripheralSettings_size,
+        defaults()};
     persistence.readFromFS();
     Settings loaded;
     service.read([&](const Settings &state) { loaded = state; });
@@ -233,7 +235,90 @@ static void aRefusedSaveStillReportsTheRefusal() {
     CHECK(robot.settings().sda == 21);
 }
 
+// A flash write stops both cores, so a walking robot's settings are written once it stands.
+static bool still = true;
+
+struct Walking {
+    Walking() {
+        held_saves::allowed = [] { return still; };
+        still = false;
+    }
+    ~Walking() {
+        held_saves::drop();
+        held_saves::allowed = nullptr;
+        still = true;
+    }
+};
+
+static int storedSda() {
+    Robot restarted;
+    restarted.persistence.readFromFS();
+    return restarted.settings().sda;
+}
+
+static void aChangeWhileTheRobotMovesIsInForceAtOnceAndWrittenOnceItIsStill() {
+    fresh();
+    Robot robot;
+    robot.persistence.readFromFS();
+    const std::vector<char> before = contents(FILE_PATH);
+    Walking walking;
+    robot.protoHandler.update(withPins(5, 6));
+    robot.protoHandler.update(withPins(7, 8));
+    held_saves::flush();
+    CHECK(robot.settings().sda == 7);
+    CHECK(contents(FILE_PATH) == before);
+    still = true;
+    held_saves::flush();
+    CHECK(storedSda() == 7);
+    // Written once: a flush with nothing held leaves the file alone.
+    std::filesystem::remove(FILE_PATH);
+    held_saves::flush();
+    CHECK(!std::filesystem::exists(FILE_PATH));
+}
+
+// A save that finds the robot still is newer than the one held for the same settings.
+static void aSaveOnceStillTakesTheHeldOnesPlace() {
+    fresh();
+    Robot robot;
+    robot.persistence.readFromFS();
+    Walking walking;
+    robot.protoHandler.update(withPins(5, 6));
+    still = true;
+    robot.protoHandler.update(withPins(7, 8));
+    CHECK(storedSda() == 7);
+    std::filesystem::remove(FILE_PATH);
+    held_saves::flush();
+    CHECK(!std::filesystem::exists(FILE_PATH));
+}
+
+static void aRestartWritesWhatIsHeldEvenWhileTheRobotMoves() {
+    fresh();
+    Robot robot;
+    robot.persistence.readFromFS();
+    Walking walking;
+    robot.protoHandler.update(withPins(5, 6));
+    held_saves::writeAll();
+    CHECK(storedSda() == 5);
+}
+
+// A factory reset removes the files, which a held save would bring back.
+static void aFactoryResetDropsWhatIsHeld() {
+    fresh();
+    Robot robot;
+    robot.persistence.readFromFS();
+    Walking walking;
+    robot.protoHandler.update(withPins(5, 6));
+    held_saves::drop();
+    fresh();
+    held_saves::writeAll();
+    CHECK(!std::filesystem::exists(FILE_PATH));
+}
+
 int main() {
+    aChangeWhileTheRobotMovesIsInForceAtOnceAndWrittenOnceItIsStill();
+    aSaveOnceStillTakesTheHeldOnesPlace();
+    aRestartWritesWhatIsHeldEvenWhileTheRobotMoves();
+    aFactoryResetDropsWhatIsHeld();
     savedSettingsSurviveARestart();
     aSaveThatCannotFinishKeepsTheStoredSettings();
     aTemporaryFileLeftByAResetIsIgnoredAndReplaced();

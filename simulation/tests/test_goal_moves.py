@@ -6,12 +6,12 @@ import pytest
 
 from src.leika import GoalCancelled, Mode, Robot, RobotError
 from src.leika.backends.sim import MODEL_TO_REP
-from test_odometry import CROSS_TRACK_M, SHORTFALL, TURN_ERROR
+from test_odometry import CROSS_TRACK_M, SCALE, TURN_ERROR
 
 # The goal is judged once the walk has stood still, on the odometry's pose, so a distance lands on it: measured 0.0 mm
-# off for 0.2 m, where the base walked 0.211 m, which the feet undercount. The heading at rest also takes up the trot's
+# off for 0.2 m, where the base walked 0.204 m, which the feet undercount. The heading at rest also takes up the trot's
 # yaw rocking, which the gyro sees and the feet do not, so a turn lands within the goal's 3 degrees rather than on the
-# point: 90 degrees ended 1.7 off at half speed and 1.7 at full speed, and 5 ended 2.6 off at full speed.
+# point: 90 degrees ended 0.3 off at half speed and 0.9 at full speed, and 5 ended 1.3 off at full speed.
 SETTLED_M = 0.003
 SETTLED_DEG = 1.0
 TURN_REACHED_DEG = 3.0
@@ -49,9 +49,9 @@ def test_a_goal_of_0_2_m_forward_ends_on_the_odometry_and_short_of_the_base_by_i
     robot.sleep(1.0)
     odometry = robot.odometry()
     assert odometry.x == pytest.approx(0.2, abs=SETTLED_M)
-    assert abs(odometry.y) < SETTLED_M and abs(odometry.kinematic_yaw) < SETTLED_DEG
+    assert abs(odometry.y) < SETTLED_M and abs(odometry.yaw) < SETTLED_DEG
     x, y, yaw = _moved(robot, start)
-    assert SHORTFALL[0] < odometry.x / x < SHORTFALL[1]
+    assert SCALE[0] < odometry.x / x < SCALE[1]
     assert odometry.yaw == pytest.approx(yaw, abs=SETTLED_DEG)
     assert abs(y) < CROSS_TRACK_M
 
@@ -66,7 +66,7 @@ def test_a_goal_of_90_degrees_ends_on_the_fused_heading_and_so_on_the_base(robot
     assert np.hypot(odometry.x, odometry.y) < SETTLED_M
     x, y, yaw = _moved(robot, start)
     assert yaw == pytest.approx(90, rel=TURN_ERROR)
-    assert SHORTFALL[0] < odometry.kinematic_yaw / yaw < SHORTFALL[1]
+    assert SCALE[0] < odometry.kinematic_yaw / yaw < SCALE[1]
     assert np.hypot(x, y) < CROSS_TRACK_M
 
 

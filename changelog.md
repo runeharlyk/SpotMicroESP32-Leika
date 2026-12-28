@@ -30,7 +30,8 @@ All notable changes to this project will be documented in this file.
 - Adds dead reckoning from the commanded feet: position, heading and distance since the last reset, in every telemetry tick, as a request that reads and resets it, and from the Python client; it counts commanded steps, so calibrate it against a tape measure
 - Adds goal moves: the robot walks a distance or turns an angle itself, closed on its odometry, so a WiFi stall no longer cuts a move short; the Python client's moves and turns use them where the firmware has them
 - Fuses the gyro into the odometry's heading, learning its bias while the robot stands: in the simulation a turn's heading is now within 1 % instead of 9 % short, and goal turns land on it; the feet's own heading stays in the odometry as `kinematic_yaw`
-- Adds an AUTO gait, ported from the Hexapod: the crawl for a short stick and the trot for a long one, with hysteresis, swapped only at a standstill on all four feet; the telemetry reports the gait walked
+- Adds an AUTO gait, ported from the Hexapod: the crawl for a short stick and the trot for a long one, with hysteresis, changed between two steps while the robot walks on; the telemetry reports the gait walked
+- Adds a climb, a toggle in the controller's Adjustments: a crawl whose feet go up, over and down, with a posture of its own, which gets the simulated Pico onto a 40 mm step the crawl stops at; not tried on a robot yet
 - Adds Show on robot to the animation editor, ported from the Hexapod: the robot holds the pose being edited and follows it, from stand, until switched off, its client leaves or another mode is chosen, easing back to stance
 - Adds firmware updates the robot downloads itself over its own WiFi, from an https URL checked against ESP-IDF's certificate bundle, ported from the Hexapod: the Firmware page offers to install the latest release on the robot when it has WiFi; the `esp32-camera` and `esp32dev` builds leave it out, as their app slots have no room for TLS
 - Adds `servo_feasibility.py` and `servo_margin.py` to the simulation, ported from the Hexapod: the firmware's walk and animation traces against the MG92B's speed and joint travel, and how much slower servos they still follow
@@ -38,6 +39,11 @@ All notable changes to this project will be documented in this file.
 - Reports the internal RAM apart from PSRAM on the System Status page: free, the largest block and the least free since boot, with the allocations refused since boot, where the heap figures count PSRAM in and so never show internal RAM running out
 - Adds a sign-convention fixture, `platform_shared/sign_convention.json`, asserted by the firmware, simulation and app tests, and `docs/conventions.md`, which states the body frame, the leg numbering and the signs of the sticks, the body pose, the odometry and the goals
 - Adds where each control tick's time went to the telemetry: the motion update and its state step, odometry, goal and kinematics within the compute, and within the servo write the wait for the I2C bus apart from the transfer; the recording report prints them per mode, and the System Metrics page beside the other timings
+- Counts the control loop's late ticks, those still at work when the next was due, and shows them on the System Metrics page over the last two seconds and since the robot started, ported from the Hexapod
+- Adds a heading hold to the controller's walk adjustments, ported from the Hexapod: a walk with its turn stick centred keeps its heading on the fused odometry instead of drifting into an arc
+- Refuses an update built for another board on the robot itself, whichever way it arrives, and no longer offers one in the app; an image from before images named their board is still taken with a warning (Hexapod 87deaf5)
+- A saved robot stays reachable when its `.local` name changes or does not resolve: the app keeps the name and IP it last reported, tries the other when one does not open, and leaves another robot found there alone (Hexapod f0acb01)
+- The hosted app can be installed and opens without the internet after its first visit, the simulation too once it was used (Hexapod d8df7c3)
 
 ### Changed
 
@@ -66,6 +72,12 @@ All notable changes to this project will be documented in this file.
 - Draws the 3D views (the simulation, the robot's pose and the animation preview) only on a frame that changed what they show, instead of every animation frame, so an idle page leaves the GPU alone (Hexapod 442b4b5)
 - Updates the dependencies: the app to Vitest 5, TypeScript 6, ESLint 10, three.js 0.187 and nipplejs 1.0; the simulation to MuJoCo 3.14 (as the app), OpenCV 5 and torch 2.15; the firmware to led_strip 3 and, on the P4, ESP-IDF 5.5.6
 - Starts the controller page's simulated robot in Walk instead of Deactivated, so the sticks move it at once; the real robot still starts deactivated
+- Computes the walk and the leg kinematics in single precision, which the ESP32 has hardware for, instead of partly in software double precision (Hexapod 43e697e)
+- Switches limp servos on one after another over 1.3 s, the hips first and the knees last, with the legs waiting in the rest pose, instead of driving all twelve from unknown angles at once, which pulls the servo supply down; the servo page's "all servos" and a servo board that lost its power start the same way (Hexapod 087d6db)
+- Settings changed while the robot moves take effect at once and are written to flash when it stands still, since a flash write stops the control loop (Hexapod 2d9ad71)
+- Updates nanopb to upstream's November 2026 master, for its decoder fixes (Hexapod 120152a)
+- Moves the simulated robot of the Python client (`Robot("simulation")`) with the firmware's own motion code, built for the computer on first use, instead of Python copies of it: it now crawls, stands at the height asked for, rises from rest and lets go after a fall, and its joint targets match the firmware within 1 degree instead of 4; it needs a C++20 g++
+- Moves the app's simulated robots with the firmware's own motion code, compiled to WebAssembly, instead of a TypeScript copy of it, and feeds it the tilt and gyro of the simulated body: they rise from rest, level themselves, hold a heading when asked to and let go after a fall; building or testing the app now needs Emscripten or its Docker image
 
 ### Fixed
 
@@ -73,7 +85,7 @@ All notable changes to this project will be documented in this file.
 - Fixes a walk entered from stand, a stand from the walk and a stand after a clip easing the body toward the state's own height until the client sent its sticks again: the state taking over follows the last input from its first tick. In the sim-versus-real harness this made a stance foot of the virtual robot read as lifted when its sticks came a tick later, so its forward trot read 1.5 % fast in about half the runs under load
 - Fixes the camera's stored settings never reaching the sensor at boot, and a camera settings write the sensor refuses, such as any sharpness or denoise on the OV2640, being stored as if it applied: the write is now refused with the reason, and a stored value the sensor refuses at boot is logged (Hexapod 502c5e6)
 - Fixes a walk entered from stand, or switched to the other gait while it stands, snapping a foot into the air in one tick at up to 3,700 deg/s: it now starts at the start of the cycle, every foot down and no stroke left from the last walk
-- Fixes a gait chosen while walking putting a swinging foot down in one tick, at up to 4,400 deg/s: the walk now stops on all four feet, takes the gait and walks on, as AUTO does
+- Fixes a gait chosen while walking putting a swinging foot down in one tick, at up to 4,400 deg/s: the walk now stops on all four feet, takes the gait and walks on
 - Fixes a trot chosen after the crawl walking with the crawl's body shift, which put the Spot Pico's feet out of reach: the trot now centres the body first
 - Fixes the servo page's switch driving every servo back to the pose held before the robot was deactivated: the servos now wake limp and move only when the page sets a PWM, and the switch takes effect on the control task between servo writes
 - Fixes the charts' faded fills, grids and axis colours, which named daisyUI 4 colours or faded the hex primary into an invalid colour
@@ -100,6 +112,14 @@ All notable changes to this project will be documented in this file.
 - Fixes goal moves reporting the target reached while the walk's stop still carried the robot on, 4.4 degrees past a 90 degree turn at full speed in the simulation, and curving off the line of a straight goal, 45 mm over a metre: a goal now judges where the walk's stop will leave the robot, slows over a zone its speed needs, holds a straight goal's heading and line, judges the pose once the walk has stood still and walks up to two corrective passes
 - Fixes the Python client's goal turns adding up the walks' heading drift, so a square of goals did not close: each turn now aims at the heading the script's goals meant; a goal whose reply was lost or interrupted by Ctrl-C is now cancelled
 - Fixes the wave tipping the Spot Pico towards its raised front left foot: it now shifts the body 20 mm back and 25 mm right before the foot lifts, instead of 10 mm each, which keeps the centre of mass 26 mm inside the three planted feet in the simulation instead of 9 mm
+- Fixes a robot turned by hand while it stands learning the turn as its gyro's bias, which left the odometry's heading turning on its own afterwards (Hexapod 194428c)
+- The start page no longer shows a saved robot as online when another robot answers at its old address
+- Eases the legs up from the rest pose after any time deactivated: the first tick took the whole time since the last active one as its step, so the legs were sent to full standing height at once
+- Fixes the simulated Yertle standing on a 2 cm ball centred on each foot point, 2 cm taller than the firmware set it and slipping as its shins turned: each generated robot's foot ball now rests on the firmware's foot point, and the shins' rough collision shapes no longer touch the floor
+- Fixes the simulated Spot Micro and Yertle putting their feet up to 28 and 11 mm from where the firmware aimed them: their generated legs, taken from URDFs of other proportions (Spot Micro's hips 186 mm apart against the firmware's 207.5, Yertle's coxa 27 mm against 35), are now built to the firmware's dimensions
+- Fixes the simulated Spot Micro's and Yertle's servos trailing the walk by about 50 ms, 6 to 7 degrees RMS, which set the swing feet down late and short: their damping is now the back-EMF of a servo at the MG92B's speed, which the firmware assumes for every variant, and they trail by about 12 ms as the Pico's do
+- Fixes the Yertle model's shoulders missing in the hosted app: their mesh names hold a space, which the lookup in the browser's file cache did not decode
+- Fixes a goal walked in the crawl timing out beside its target: it judged the body where the crawl's sway left it, up to 3 cm off the centre of its feet, and now counts it back there, where STAND brings it
 
 ## [0.3.0]
 

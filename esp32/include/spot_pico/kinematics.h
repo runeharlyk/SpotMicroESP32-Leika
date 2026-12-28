@@ -16,25 +16,45 @@ namespace spot_pico {
 constexpr int LEG_COUNT = 4;
 
 struct LegGeometry {
-    float hip[3];      // hip origin in the base frame
-    float sy;          // hip axis sign (about Y)
-    float p_femur[3];  // coxa -> femur offset
-    float sf;          // femur axis sign (about X)
-    float p_tibia[3];  // femur -> tibia offset
-    float st;          // tibia axis sign (about X)
-    float p_foot[3];   // tibia -> foot site offset
+    float hip[3];     // hip origin in the base frame
+    float sy;         // hip axis sign (about Y)
+    float p_femur[3]; // coxa -> femur offset
+    float sf;         // femur axis sign (about X)
+    float p_tibia[3]; // femur -> tibia offset
+    float st;         // tibia axis sign (about X)
+    float p_foot[3];  // tibia -> foot site offset
 };
 
 // Extracted from simulation/src/resources/spot_pico/scene.xml (same numbers as _LEG_GEOM).
 constexpr LegGeometry LEG_GEOMETRY[LEG_COUNT] = {
-    {{-0.039922f, -0.099805f, 0.000058f}, -1.f, {-0.0513f, 0.004305f, 0.f}, -1.f,
-     {0.00215f, 0.043903f, -0.037783f}, -1.f, {0.006f, -0.037123f, -0.037123f}},
-    {{0.040078f, -0.095155f, 0.000058f}, 1.f, {0.0516f, 0.004305f, 0.f}, -1.f,
-     {-0.0143f, 0.043903f, -0.037783f}, 1.f, {0.006f, -0.037123f, -0.037123f}},
-    {{-0.039922f, 0.077545f, 0.000058f}, -1.f, {-0.0513f, 0.004305f, 0.f}, -1.f,
-     {0.00215f, 0.043903f, -0.037783f}, -1.f, {0.006f, -0.037123f, -0.037123f}},
-    {{0.040078f, 0.077545f, 0.000058f}, 1.f, {0.0516f, 0.004305f, 0.f}, -1.f,
-     {-0.0143f, 0.043903f, -0.037783f}, 1.f, {0.006f, -0.037123f, -0.037123f}},
+    {{-0.039922f, -0.099805f, 0.000058f},
+     -1.f,
+     {-0.0513f, 0.004305f, 0.f},
+     -1.f,
+     {0.00215f, 0.043903f, -0.037783f},
+     -1.f,
+     {0.006f, -0.037123f, -0.037123f}},
+    {{0.040078f, -0.095155f, 0.000058f},
+     1.f,
+     {0.0516f, 0.004305f, 0.f},
+     -1.f,
+     {-0.0143f, 0.043903f, -0.037783f},
+     1.f,
+     {0.006f, -0.037123f, -0.037123f}},
+    {{-0.039922f, 0.077545f, 0.000058f},
+     -1.f,
+     {-0.0513f, 0.004305f, 0.f},
+     -1.f,
+     {0.00215f, 0.043903f, -0.037783f},
+     -1.f,
+     {0.006f, -0.037123f, -0.037123f}},
+    {{0.040078f, 0.077545f, 0.000058f},
+     1.f,
+     {0.0516f, 0.004305f, 0.f},
+     -1.f,
+     {-0.0143f, 0.043903f, -0.037783f},
+     1.f,
+     {0.006f, -0.037123f, -0.037123f}},
 };
 
 // The walk the policy sits on is the MINI's (firmware_gait.py): its KinConfig, and the client's height command, under

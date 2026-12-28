@@ -44,8 +44,6 @@ inline float clamp(float value, float min_val, float max_val) {
 
 inline bool isEqual(float a, float b, float epsilon) { return std::fabs(a - b) < epsilon; }
 
-inline float round2(float value) { return (int)(value * 100 + 0.5) / 100.0; }
-
 static constexpr float combinatorial_constexpr(const int n, int k) {
     if (k < 0 || k > n) return 0.0f;
     if (k == 0 || k == n) return 1.0f;

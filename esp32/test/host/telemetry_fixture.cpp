@@ -15,7 +15,7 @@ static void writeRecord(FILE *file, uint64_t hostRxUs, const socket_message_Mess
         std::exit(1);
     }
     const uint32_t length = static_cast<uint32_t>(stream.bytes_written);
-    std::fwrite(&hostRxUs, sizeof(hostRxUs), 1, file);  // the host is little-endian, as the format is
+    std::fwrite(&hostRxUs, sizeof(hostRxUs), 1, file); // the host is little-endian, as the format is
     std::fwrite(&length, sizeof(length), 1, file);
     std::fwrite(buffer.data(), 1, length, file);
 }
@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
     for (uint32_t b = 0; b < 4; b++) {
         for (uint32_t n = b * 10; n < b * 10 + 10; n++) telemetry.record(tick(n));
         telemetry.takeBatch(batch);
-        if (b == 2) continue;  // lost on the way
+        if (b == 2) continue; // lost on the way
         message = socket_message_Message_init_zero;
         message.which_message = socket_message_Message_telemetry_batch_tag;
         message.message.telemetry_batch = batch;

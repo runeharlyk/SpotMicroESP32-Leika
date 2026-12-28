@@ -37,10 +37,10 @@ struct SensorReadings {
     float temperature {0};
     float pressure {0};
     gesture_t gesture {eGestureNone};
-    std::array<sonar::Reading, sonar::COUNT> sonars {};  // left, right
+    std::array<sonar::Reading, sonar::COUNT> sonars {}; // left, right
     PowerReading power;
     bool lowVoltage = false, stalled = false;
-    float railVoltageMin = 0;  // since the last takeRailSample(), whose reading it starts from
+    float railVoltageMin = 0; // since the last takeRailSample(), whose reading it starts from
 };
 
 /** The servo rail for a telemetry sample: all 0 without an active power sensor. */
@@ -55,7 +55,7 @@ struct SensorStatus {
     bool bmpDetected = false, bmpActive = false;
     bool gestureDetected = false, gestureActive = false;
     bool powerDetected = false, powerActive = false;
-    bool sonarActive = false;  // a sonar is enabled on pins it could take
+    bool sonarActive = false; // a sonar is enabled on pins it could take
     const char *imuDriver = "none";
     uint32_t imuRateHz = 0, magRateHz = 0;
 };
@@ -100,9 +100,9 @@ class Peripherals : public StatefulService<PeripheralsConfiguration> {
     gesture_t takeGesture();
 
     struct ImuCalibration {
-        bool still = false;     // the gyro bias was taken
-        bool levelled = false;  // the tilt was folded into the stored mounting
-        float tiltDeg = 0;      // the tilt the accelerometer showed, when levelling was asked for
+        bool still = false;    // the gyro bias was taken
+        bool levelled = false; // the tilt was folded into the stored mounting
+        float tiltDeg = 0;     // the tilt the accelerometer showed, when levelling was asked for
     };
 
     /**
@@ -179,7 +179,7 @@ class Peripherals : public StatefulService<PeripheralsConfiguration> {
     GestureSensor _gesture;
     INA219Driver _ina;
     PowerGuard _powerGuard;
-    bool _powerRead = false;  // under _readingsMutex: a reading came since the sensor started
+    bool _powerRead = false; // under _readingsMutex: a reading came since the sensor started
     SonarPins _sonarPins;
     sonar::Ranger<SonarPins> _ranger {_sonarPins};
 

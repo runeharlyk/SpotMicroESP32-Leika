@@ -1,10 +1,9 @@
 <script lang="ts">
     import SettingsCard from '$lib/components/SettingsCard.svelte'
     import { Bluetooth, WiFi } from '$lib/components/icons'
-    import { apiLocation, pairing, robotSocketUrl, socket, startPairing } from '$lib/stores'
+    import { apiLocation, pairing, startPairing } from '$lib/stores'
+    import { connectRobot } from '$lib/services/robot-link'
     import { isBluetoothSupported } from '$lib/transport/ble-adapter'
-
-    const update = () => socket.init(robotSocketUrl())
 </script>
 
 <SettingsCard collapsible={false}>
@@ -20,7 +19,7 @@
         <input class="input" bind:value={$apiLocation} />
     </div>
 
-    <button class="btn btn-primary" onclick={update}>Update</button>
+    <button class="btn btn-primary" onclick={() => connectRobot()}>Update</button>
 </SettingsCard>
 
 <SettingsCard collapsible={false}>

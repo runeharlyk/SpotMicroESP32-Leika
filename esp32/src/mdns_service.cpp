@@ -76,7 +76,8 @@ void MDNSService::advertise() {
     }
     RobotRecord records[ROBOT_RECORDS];
     robotRecords(records);
-    for (const RobotRecord &record : records) mdns_service_txt_item_set(ROBOT_SERVICE, "_tcp", record.key, record.value);
+    for (const RobotRecord &record : records)
+        mdns_service_txt_item_set(ROBOT_SERVICE, "_tcp", record.key, record.value);
 }
 
 void MDNSService::status(api_MDNSStatus &status) {

@@ -1,5 +1,6 @@
 """Builds firmware_trace.cpp, runs it once per kinematics variant and writes the golden traces that pin the
-web app's TypeScript port of the firmware motion code (app/src/lib/simulation/firmware).
+web app's kinematics and WebAssembly build of the motion code (app/src/lib/simulation/firmware) and the simulation's
+NumPy port (simulation/src/robot/firmware_gait.py).
 
 Run from esp32/test/host: python export_firmware_traces.py
 The host compiler is $CXX, or g++; it must support C++20 (on Windows, MSYS2's UCRT64 g++ works).

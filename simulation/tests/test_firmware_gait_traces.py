@@ -9,6 +9,9 @@ The port runs the firmware's command filter, its phase-clock rules (the slowdown
 and its reach bound through the MINI's legs at one body height rather than each traced variant's own, so the replay
 takes the filtered steps, the phase and the bound from the trace, and a separate test, marked as a known divergence,
 shows the port driven as its callers drive it.
+
+The port has no AUTO gait of its own, so a foot AUTO's change of gait finds planted is left out until its next swing has
+taken it to its place in the new schedule: until then the firmware leaves it where it stood.
 """
 import json
 from pathlib import Path
@@ -37,7 +40,8 @@ def _to_port_frame(feet):
 
 
 def _replay(variant, firmware_filter):
-    """Yields (port feet, traced feet, legs in stance, stroke headings, legs near a contact switch) per walking tick.
+    """Yields (port feet, traced feet, legs in stance, stroke headings, legs to leave out) per walking tick: a leg
+    is left out near a contact switch and while AUTO's change of gait has it carried.
 
     With firmware_filter the steps (after the command smoothing), the phase and the reach bound are the firmware's own
     from the trace: its clock and its smoothing slow where a joint would outrun the servos and its bound shrinks a
@@ -61,7 +65,10 @@ def _replay(variant, firmware_filter):
 
 
 def _replay_ticks(trace, controller, gait, body, step_length, step_height, firmware_filter):
+    carried, was_down = np.zeros(4, dtype=bool), np.ones(4, dtype=bool)
     for tick in trace["ticks"]:
+        if tick["mode"] == WALK and tick["walked"] != gait.mode and _strides(tick["walk"]):
+            carried[:] = True
         fg.set_mode(gait, tick["walked"])
         if tick["mode"] != WALK:
             continue
@@ -88,16 +95,23 @@ def _replay_ticks(trace, controller, gait, body, step_length, step_height, firmw
         stance = leg_phase <= gait.stand_frac
         near_switch = np.minimum(np.abs(leg_phase - gait.stand_frac), np.minimum(leg_phase, 1.0 - leg_phase))
         headings = np.array([fg._stroke(gait, foot)[1] for foot in controller.firmware_feet])
-        yield body.feet.copy(), _to_port_frame(tick["body"]["feet"]), stance, headings, near_switch < SWITCH_MARGIN
+        carried &= was_down | ~stance
+        was_down = stance
+        yield (body.feet.copy(), _to_port_frame(tick["body"]["feet"]), stance, headings,
+               (near_switch < SWITCH_MARGIN) | carried)
+
+
+def _strides(walk):
+    return max(abs(walk["step_x"]), abs(walk["step_z"]), abs(walk["step_angle"])) >= 0.001
 
 
 def _errors(variant, firmware_filter, compare):
-    """The largest error per walking tick over the feet away from a contact switch, in the coordinates compare names:
+    """The largest error per walking tick over the feet not left out, in the coordinates compare names:
     "horizontal", "vertical" where the two stance depths agree, or "stance vertical"."""
     errors = []
-    for port, traced, stance, headings, near_switch in _replay(variant, firmware_filter):
+    for port, traced, stance, headings, left_out in _replay(variant, firmware_filter):
         error = np.abs(port - traced)
-        compared = ~near_switch
+        compared = ~left_out
         if compare == "vertical":
             # The firmware's stance depth reads the stroke's forward plus right component; the port's stride frame is
             # mirrored, so the two agree only on strokes along an axis (see the stance depth test below).

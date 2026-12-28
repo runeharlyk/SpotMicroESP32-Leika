@@ -1,16 +1,27 @@
 #pragma once
 // Host stand-in for the FreeRTOS task API the firmware's host-tested headers use: vTaskDelay counts the ticks slept
-// instead of sleeping, and each core's idle task has a run time the test sets.
+// instead of sleeping, xTaskDelayUntil sleeps on the test's own tick count, and each core's idle task has a run time
+// the test sets.
 #include <freertos/FreeRTOS.h>
 #include <cstdint>
 
 namespace fake_rtos {
 inline TickType_t delayedTicks = 0;
+inline TickType_t tickCount = 0;
 // Microseconds each core's idle task has run, in the 32-bit counter the firmware's configuration keeps.
 inline uint32_t idleRunTimeUs[configNUMBER_OF_CORES] = {};
 } // namespace fake_rtos
 
 inline void vTaskDelay(TickType_t ticks) { fake_rtos::delayedTicks += ticks; }
+
+inline TickType_t xTaskGetTickCount() { return fake_rtos::tickCount; }
+
+inline BaseType_t xTaskDelayUntil(TickType_t *lastWake, TickType_t period) {
+    *lastWake += period;
+    if ((int32_t)(*lastWake - fake_rtos::tickCount) <= 0) return pdFALSE;
+    fake_rtos::tickCount = *lastWake;
+    return pdTRUE;
+}
 
 struct FakeTask {
     int core;

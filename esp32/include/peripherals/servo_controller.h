@@ -3,6 +3,7 @@
 
 #include <peripherals/drivers/pca9685.h>
 #include <peripherals/servo_output.h>
+#include <peripherals/servos_in_turn.h>
 #include <settings/servo_settings.h>
 #include <template/stateful_persistence.h>
 #include <template/stateful_proto_handler.h>
@@ -10,7 +11,10 @@
 #include <utils/math_utils.h>
 #include <platform_shared/api.pb.h>
 #include <esp_timer.h>
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
+#include <utility>
 
 #ifndef FACTORY_SERVO_PWM_FREQUENCY
 #define FACTORY_SERVO_PWM_FREQUENCY 50
@@ -25,7 +29,7 @@ enum class SERVO_CONTROL_STATE { DEACTIVATED, PWM, ANGLE };
 struct ServoWrite {
     bool attempted = false;
     bool ok = false;
-    I2CBus::Timing bus;  // the burst to the board
+    I2CBus::Timing bus; // the burst to the board
 };
 
 class ServoController : public StatefulService<ServoSettings> {
@@ -48,7 +52,14 @@ class ServoController : public StatefulService<ServoSettings> {
 
     bool detected() const { return _pca.isInitialized(); }
 
-    /** How fast the servos turn a joint at the supply the settings hold (deg/s); a new supply holds from the next tick. */
+    /** Whether the servos are asleep, or none was asked to move for STILL_MS; for any task. */
+    bool still() const { return !is_active || nowMs() - _movedAtMs >= STILL_MS; }
+
+    /** Whether limp servos are still being switched on one after another; for the control task. */
+    bool startingUp() const { return _startUp.running(); }
+
+    /** How fast the servos turn a joint at the supply the settings hold (deg/s); a new supply holds from the next tick.
+     */
     float speedLimit() const {
         float limit = SERVO_MAX_SPEED_DEG_S;
         read([&](const ServoSettings &settings) { limit = servoSpeedLimit(servoSupplyVolts(settings)); });
@@ -62,25 +73,34 @@ class ServoController : public StatefulService<ServoSettings> {
     }
 
     /**
-     * Wakes the board with every channel off, then drives the joints' angles (ANGLE) or only the PWMs the servo page
-     * sets (PWM). An awake board takes the new state without waking again.
+     * Wakes the board with every channel off, then drives the joints' angles (ANGLE), switching the servos on one after
+     * another, or only the PWMs the servo page sets (PWM). An awake board takes the new state without waking again.
      */
     void activate(SERVO_CONTROL_STATE state = SERVO_CONTROL_STATE::ANGLE) {
         if (!_model.load()) return;
         control_state = state;
-        if (is_active) return;
-        is_active = true;
-        _pca.wakeup();
+        _allPwm = 0;
+        _movedAtMs = nowMs();
+        if (!is_active) {
+            is_active = true;
+            _limp = true;
+            _pca.wakeup();
+        }
+        if (state == SERVO_CONTROL_STATE::ANGLE) startLimpServos();
     }
 
     void deactivate() {
         if (!is_active) return;
         is_active = false;
         control_state = SERVO_CONTROL_STATE::DEACTIVATED;
+        _startUp.end();
         _pca.sleep();
     }
 
-    /** Calibration: one PCA9685 channel, or every channel a joint uses for -1, to a raw PWM inside the servos' range. */
+    /**
+     * Calibration: one PCA9685 channel at once, or for -1 every channel a joint uses from the control task's next
+     * update(), to a raw PWM inside the servos' range.
+     */
     void setServoPWM(int32_t channel, uint32_t requested) {
         if (channel < -1 || channel >= static_cast<int32_t>(PCA9685_CHANNELS)) {
             ESP_LOGW("SERVO_CONTROLLER", "No channel %d", channel);
@@ -88,13 +108,9 @@ class ServoController : public StatefulService<ServoSettings> {
         }
         control_state = SERVO_CONTROL_STATE::PWM;
         const uint16_t pwm = boundedPwm(static_cast<float>(requested));
-        if (channel >= 0) {
-            _pca.setPWM(channel, 0, pwm);
-        } else {
-            read([&](const ServoSettings &settings) {
-                for (size_t i = 0; i < SERVO_COUNT; i++) _pca.setPWM(jointChannel(settings, i), 0, pwm);
-            });
-        }
+        _movedAtMs = nowMs();
+        _allPwm = channel < 0 ? pwm : 0;
+        if (channel >= 0) _pca.setPWM(channel, 0, pwm);
         ESP_LOGI("SERVO_CONTROLLER", "Setting channel %d to %d", channel, pwm);
     }
 
@@ -115,23 +131,34 @@ class ServoController : public StatefulService<ServoSettings> {
     // The longest tick the speed limit spans: after a stall the joints still move no more than two ticks' worth.
     static constexpr float MAX_TICK_S = 0.02f;
 
-    // Each joint moves toward its target no faster than the servos can at their supply, and its PWM goes to its
-    // channel; channels no joint uses are written off.
+    // Each joint moves toward its target no faster than the servos can at their supply. One not switched on yet starts
+    // at its target: where its limp servo stands is unknown.
     bool calculatePWM(float dt, I2CBus::Timing *timing = nullptr) {
         const JointModel *model = _model.load();
         if (!model) return false;
+        const float maxStep = speedLimit() * std::clamp(dt, 0.0f, MAX_TICK_S);
+        for (size_t i = 0; i < SERVO_COUNT; i++)
+            angles[i] = _startUp.started(i) ? slewToward(angles[i], target_angles[i], maxStep) : target_angles[i];
+        return writeJoints([&](const ServoSettings &settings,
+                               size_t i) { return servoPwm(*model, i, settings.servos[i].center_pwm, angles[i]); },
+                           timing);
+    }
+
+    // Each joint's PWM goes to its channel; the channels of joints not switched on yet and those no joint uses are
+    // written off.
+    template <typename JointPwm>
+    bool writeJoints(JointPwm jointPwm, I2CBus::Timing *timing) {
         uint32_t written = 0;
         read([&](const ServoSettings &settings) {
-            const float maxStep = servoSpeedLimit(servoSupplyVolts(settings)) * std::clamp(dt, 0.0f, MAX_TICK_S);
             std::fill(std::begin(_channelPwm), std::end(_channelPwm), 0);
             for (size_t i = 0; i < SERVO_COUNT; i++) {
-                angles[i] = slewToward(angles[i], target_angles[i], maxStep);
-                _outputPwm[i] = servoPwm(*model, i, settings.servos[i].center_pwm, angles[i]);
+                _outputPwm[i] = _startUp.started(i) ? jointPwm(settings, i) : 0;
                 const uint32_t channel = jointChannel(settings, i);
                 _channelPwm[channel] = _outputPwm[i];
                 written = std::max(written, channel + 1);
             }
         });
+        noteMovement();
         return _pca.setMultiplePWM(_channelPwm, written, timing) == 0;
     }
 
@@ -144,12 +171,17 @@ class ServoController : public StatefulService<ServoSettings> {
     static constexpr int64_t RETRY_INTERVAL_US = 500000;
 
     ServoWrite update(float dt) {
-        if (control_state != SERVO_CONTROL_STATE::ANGLE || !_model.load()) return {};
+        const uint16_t allPwm = control_state == SERVO_CONTROL_STATE::PWM && is_active ? _allPwm.load() : 0;
+        if ((control_state != SERVO_CONTROL_STATE::ANGLE && !allPwm) || !_model.load()) return {};
+        if (allPwm) startLimpServos();
+        // Before the backoff: the motion waits for the start-up, also on a robot without its servo board.
+        _startUp.step(std::clamp(dt, 0.0f, MAX_TICK_S));
         const int64_t now = esp_timer_get_time();
         if (_failedWrites >= FAILURES_BEFORE_BACKOFF && now - _lastAttemptUs < RETRY_INTERVAL_US) return {};
         _lastAttemptUs = now;
         ServoWrite write {.attempted = true};
-        write.ok = calculatePWM(dt, &write.bus);
+        write.ok = allPwm ? writeJoints([&](const ServoSettings &, size_t) { return allPwm; }, &write.bus)
+                          : calculatePWM(dt, &write.bus);
         if (write.ok && _failedWrites > 0) restartBoardIfReset();
         _failedWrites = write.ok ? 0 : _failedWrites + 1;
         return write;
@@ -161,6 +193,24 @@ class ServoController : public StatefulService<ServoSettings> {
     StatefulProtoHandler<ServoSettings, ServoSettings> protoHandler;
 
   private:
+    static constexpr uint32_t STILL_MS = 1000;
+    static constexpr int STILL_COUNTS = 4; // a stand that levels itself moves its servos by a count or two
+
+    static uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+    // Against the PWMs the robot has been still at, not the last tick's, so a slow movement counts too.
+    void noteMovement() {
+        const bool moved = !std::equal(std::begin(_outputPwm), std::end(_outputPwm), std::begin(_stillPwm),
+                                       [](int output, int still) { return std::abs(output - still) <= STILL_COUNTS; });
+        if (!moved) return;
+        std::copy(std::begin(_outputPwm), std::end(_outputPwm), std::begin(_stillPwm));
+        _movedAtMs = nowMs();
+    }
+
+    void startLimpServos() {
+        if (std::exchange(_limp, false)) _startUp.begin();
+    }
+
     // The travel is in the IK convention, which JOINT_DIRECTION turns into servo space and back.
     float toTravel(const JointModel &model, size_t joint, float angle) {
         const float ik = angle * JOINT_DIRECTION[joint];
@@ -201,7 +251,9 @@ class ServoController : public StatefulService<ServoSettings> {
     void restartBoardIfReset() {
         if (_pca.configured()) return;
         _pca.begin(FACTORY_SERVO_OSCILLATOR_FREQUENCY, FACTORY_SERVO_PWM_FREQUENCY);
-        if (is_active) _pca.wakeup();
+        if (!is_active) return;
+        _pca.wakeup();
+        _startUp.begin();
     }
 
     std::atomic<const JointModel *> _model {nullptr};
@@ -211,7 +263,13 @@ class ServoController : public StatefulService<ServoSettings> {
 
     SERVO_CONTROL_STATE control_state = SERVO_CONTROL_STATE::DEACTIVATED;
 
-    bool is_active {false};
+    std::atomic<bool> is_active {false};
+    std::atomic<uint32_t> _movedAtMs {0};
+    uint16_t _stillPwm[SERVO_COUNT] = {};
+    // Every servo since the board woke, until they are first switched on together.
+    bool _limp = false;
+    ServosInTurn _startUp;
+    std::atomic<uint16_t> _allPwm {0};
     float angles[12] = {0, 90, -145, 0, 90, -145, 0, 90, -145, 0, 90, -145};
     float target_angles[12] = {0, 90, -145, 0, 90, -145, 0, 90, -145, 0, 90, -145};
     uint16_t _outputPwm[SERVO_COUNT] = {};

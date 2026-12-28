@@ -5,8 +5,7 @@ subscriptions, the telemetry) with the host compiler and serves it on ws://local
 localhost:<port>) and Robot("localhost:<port>") connect to it as to a robot. The IMU reads level; WiFi, the web server,
 I2C timing and FreeRTOS scheduling are not part of it.
 
-Needs a C++20 compiler ($CXX, or g++; on Windows MSYS2's UCRT64 g++) and the nanopb headers, which
-`uv run python ../esp32/scripts/compile_protos.py` generates.
+src/robot/host_build.py says what the build needs.
 """
 import argparse
 import asyncio
@@ -19,41 +18,29 @@ import sys
 import tempfile
 import threading
 from http import HTTPStatus
+from pathlib import Path
 
 import websockets
 from websockets.asyncio.server import serve
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.normpath(os.path.join(HERE, ".."))
-HOST_TESTS = os.path.join(REPO, "esp32", "test", "host")
-NANOPB = os.path.join(REPO, "submodules", "nanopb")
-GENERATED = os.path.join(REPO, "esp32", "src", "platform_shared")
-SOURCES = [
-    os.path.join(HOST_TESTS, "virtual_robot.cpp"),
-    os.path.join(REPO, "esp32", "src", "motion.cpp"),
-    *[os.path.join(NANOPB, name) for name in ("pb_common.c", "pb_encode.c", "pb_decode.c")],
-    *[os.path.join(GENERATED, f"{name}.pb.c") for name in ("api", "message", "filesystem", "animation")],
-]
+from src.robot import host_build
+
+SOURCES = [host_build.HOST_TESTS / "virtual_robot.cpp", host_build.MOTION, *host_build.NANOPB_SOURCES,
+           *host_build.protocol("api", "message", "filesystem", "animation")]
 VARIANTS = ("SPOTMICRO_ESP32", "SPOTMICRO_ESP32_MINI", "SPOTMICRO_YERTLE")
 HEADER = struct.Struct("<BII")  # kind, client, length: the frame header virtual_robot.cpp reads and writes
 
 
 # The name and version the firmware is built with, from the build flags in esp32/factory_settings.ini.
 def _firmware_identity() -> list[str]:
-    with open(os.path.join(REPO, "esp32", "factory_settings.ini")) as f:
-        flags = re.findall(r'-D (APP_NAME|APP_VERSION)=\\"([^\\"]*)\\"', f.read())
+    settings = (host_build.REPO / "esp32" / "factory_settings.ini").read_text()
+    flags = re.findall(r'-D (APP_NAME|APP_VERSION)=\\"([^\\"]*)\\"', settings)
     return [f'-D{name}="{value}"' for name, value in flags]
 
 
 def build(binary: str) -> str:
-    """Compiles the virtual robot to `binary` with the host test programs' flags (esp32/test/host/test_host_programs.py)."""
-    if not os.path.exists(os.path.join(GENERATED, "message.pb.h")):
-        raise RuntimeError("no nanopb headers: run uv run python ../esp32/scripts/compile_protos.py first")
-    firmware_includes = [os.path.join(REPO, "esp32", "include"), os.path.join(REPO, "esp32", "src")]
-    command = [os.environ.get("CXX", "g++"), "-std=gnu++20", "-Ofast", "-DPB_ENABLE_MALLOC", *_firmware_identity(),
-               f"-I{os.path.join(HOST_TESTS, 'stubs')}", f"-I{NANOPB}", *[f"-idirafter{path}" for path in firmware_includes],
-               *SOURCES, "-pthread", "-o", binary]
-    subprocess.run(command, check=True)
+    """Compiles the virtual robot to `binary`."""
+    host_build.compile_firmware(SOURCES, Path(binary), [*_firmware_identity(), "-pthread"])
     return binary
 
 

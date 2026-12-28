@@ -83,7 +83,7 @@ static bool activated() { return false; }
 
 struct Rig {
     FakeFlash flash;
-    OtaSession session {flash};
+    OtaSession session {flash, "esp32-s3-n8r2"};
     FakeServer server;
     OtaDownload download {session, server};
 
@@ -193,7 +193,7 @@ static void aFailedDownloadSelectsNothingAndSaysWhy() {
     }
     {
         Rig rig;
-        rig.server.announced = -1;  // chunked, without a Content-Length
+        rig.server.announced = -1; // chunked, without a Content-Length
         rig.download.claim(URL, true);
         rig.download.run(deactivated, now);
         expectFailure(rig, "size");
@@ -207,7 +207,7 @@ static void aFailedDownloadSelectsNothingAndSaysWhy() {
     }
     {
         Rig rig;
-        rig.server.body[0] = 0;  // a factory image starts with the bootloader, not the app's header
+        rig.server.body[0] = 0; // a factory image starts with the bootloader, not the app's header
         rig.download.claim(URL, true);
         rig.download.run(deactivated, now);
         expectFailure(rig, "Not an application image");
@@ -224,7 +224,7 @@ static void aFailedDownloadSelectsNothingAndSaysWhy() {
     }
     {
         Rig rig;
-        rig.server.body.resize(6000);  // the server closed the connection early
+        rig.server.body.resize(6000); // the server closed the connection early
         rig.download.claim(URL, true);
         rig.download.run(deactivated, now);
         expectFailure(rig, "incomplete");

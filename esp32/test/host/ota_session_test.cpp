@@ -54,7 +54,8 @@ static const int APP = 7;
 static const int OTHER = 8;
 // An application image as far as the session looks: the image magic, then the app descriptor's magic after the image
 // and segment headers, then some payload.
-static const uint32_t SIZE = 48;
+static const uint32_t SIZE = 400;
+static constexpr char BOARD[] = "esp32-s3-n8r2";
 static std::vector<uint8_t> appImage() {
     std::vector<uint8_t> image(SIZE);
     for (uint32_t i = 0; i < SIZE; i++) image[i] = static_cast<uint8_t>(i);
@@ -65,11 +66,19 @@ static std::vector<uint8_t> appImage() {
 static const std::vector<uint8_t> IMAGE = appImage();
 static const uint8_t *BYTES = IMAGE.data();
 
+// The same image, naming the board it was built for.
+static std::vector<uint8_t> imageFor(const char *board) {
+    std::vector<uint8_t> image = appImage();
+    const ota_image::BoardDescription description = ota_image::describe(board);
+    std::memcpy(image.data() + ota_image::BOARD_DESC_OFFSET, &description, sizeof(description));
+    return image;
+}
+
 static bool ok(OtaReply reply) { return reply.status == 200; }
 
 static void aWholeImageIsWrittenAndSelected() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     CHECK(ok(session.start(SIZE, true, APP, 0)));
     CHECK(session.running());
     CHECK(ok(session.chunk(0, BYTES, 20, APP, 10)));
@@ -80,9 +89,33 @@ static void aWholeImageIsWrittenAndSelected() {
     CHECK(!session.running());
 }
 
+// Another board's firmware drives other pins: the robot would come back without its servos or sensors, or not at all.
+static void anImageForAnotherBoardIsRefusedBeforeTheSlotIsWritten() {
+    const std::vector<uint8_t> other = imageFor("esp32-wroom-camera"), own = imageFor(BOARD);
+    FakeFlash flash;
+    OtaSession session(flash, BOARD);
+    CHECK(ok(session.start(SIZE, true, APP, 0)));
+    const OtaReply reply = session.chunk(0, other.data(), SIZE, APP, 0);
+    CHECK(reply.status == 415 && std::strcmp(reply.reason, "The image is for another board") == 0);
+    CHECK(flash.written.empty() && flash.aborts == 1 && !session.running());
+    // A name that only starts like the robot's is another board's too.
+    const std::vector<uint8_t> longer = imageFor("esp32-s3-n8r2-cam");
+    CHECK(ok(session.start(SIZE, true, APP, 0)));
+    CHECK(session.chunk(0, longer.data(), SIZE, APP, 0).status == 415);
+
+    // The name may arrive in pieces, as the robot's own download reads them.
+    CHECK(ok(session.start(SIZE, true, APP, 0)));
+    CHECK(ok(session.chunk(0, own.data(), 300, APP, 0)));
+    CHECK(ok(session.chunk(1, own.data() + 300, SIZE - 300, APP, 0)));
+    CHECK(ok(session.finish(APP)));
+    CHECK(ok(session.start(SIZE, true, APP, 0)));
+    CHECK(ok(session.chunk(0, other.data(), 300, APP, 0)));
+    CHECK(session.chunk(1, other.data() + 300, SIZE - 300, APP, 0).status == 415);
+}
+
 static void onlyADeactivatedRobotIsUpdated() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     OtaReply reply = session.start(8, false, APP, 0);
     CHECK(reply.status == 409 && std::strcmp(reply.reason, "Deactivate first") == 0);
     CHECK(flash.begins == 0 && !session.running());
@@ -90,7 +123,7 @@ static void onlyADeactivatedRobotIsUpdated() {
 
 static void oneUpdateAtATime() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     CHECK(ok(session.start(SIZE, true, APP, 0)));
     CHECK(session.start(SIZE, true, OTHER, 0).status == 409);
     CHECK(flash.begins == 1);
@@ -101,7 +134,7 @@ static void oneUpdateAtATime() {
 
 static void anImageLargerThanTheSlotIsRefused() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     CHECK(session.start(flash.slot + 1, true, APP, 0).status == 413);
     CHECK(session.start(0, true, APP, 0).status == 413);
     CHECK(flash.begins == 0);
@@ -113,14 +146,14 @@ static void anImageLargerThanTheSlotIsRefused() {
 static void aSlotThatWillNotOpenFailsTheStart() {
     FakeFlash flash;
     flash.beginOk = false;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     CHECK(session.start(SIZE, true, APP, 0).status == 500);
     CHECK(!session.running());
 }
 
 static void aGapAbortsAndTheBootImageStays() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     session.start(SIZE, true, APP, 0);
     session.chunk(0, BYTES, SIZE / 2, APP, 0);
     OtaReply reply = session.chunk(2, BYTES + SIZE / 2, SIZE / 2, APP, 0);
@@ -132,7 +165,7 @@ static void aGapAbortsAndTheBootImageStays() {
 
 static void moreDataThanAnnouncedAborts() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     session.start(SIZE - 2, true, APP, 0);
     CHECK(session.chunk(0, BYTES, SIZE, APP, 0).status == 400);
     CHECK(flash.aborts == 1 && flash.written.empty() && !session.running());
@@ -140,7 +173,7 @@ static void moreDataThanAnnouncedAborts() {
 
 static void aFailedWriteAborts() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     session.start(SIZE, true, APP, 0);
     flash.writeOk = false;
     CHECK(session.chunk(0, BYTES, SIZE, APP, 0).status == 500);
@@ -149,7 +182,7 @@ static void aFailedWriteAborts() {
 
 static void anIncompleteImageIsNotSelected() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     session.start(SIZE, true, APP, 0);
     session.chunk(0, BYTES, SIZE / 2, APP, 0);
     CHECK(session.finish(APP).status == 400);
@@ -159,7 +192,7 @@ static void anIncompleteImageIsNotSelected() {
 static void aRejectedImageIsNotSelected() {
     FakeFlash flash;
     flash.endOk = false;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     session.start(SIZE, true, APP, 0);
     session.chunk(0, BYTES, SIZE, APP, 0);
     CHECK(session.finish(APP).status == 422);
@@ -171,7 +204,7 @@ static void aRejectedImageIsNotSelected() {
 static void aBootPartitionThatWillNotSwitchIsReported() {
     FakeFlash flash;
     flash.activateOk = false;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     session.start(SIZE, true, APP, 0);
     session.chunk(0, BYTES, SIZE, APP, 0);
     CHECK(session.finish(APP).status == 500);
@@ -180,7 +213,7 @@ static void aBootPartitionThatWillNotSwitchIsReported() {
 
 static void theOwnerLeavingAborts() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     session.start(SIZE, true, APP, 0);
     session.drop(OTHER);
     CHECK(session.running() && flash.aborts == 0);
@@ -192,7 +225,7 @@ static void theOwnerLeavingAborts() {
 
 static void silenceAbortsAfterTheTimeout() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     session.start(SIZE, true, APP, 1000);
     session.chunk(0, BYTES, SIZE / 2, APP, 5000);
     session.expire(5000 + OtaSession::TIMEOUT_MS);
@@ -204,7 +237,7 @@ static void silenceAbortsAfterTheTimeout() {
 
 static void aFactoryImageIsRefusedFromItsHead() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     std::vector<uint8_t> factory = IMAGE;
     factory[ota_image::APP_DESC_OFFSET] ^= 0xFF;
     session.start(SIZE, true, APP, 0);
@@ -216,7 +249,7 @@ static void aFactoryImageIsRefusedFromItsHead() {
 
 static void anImageWithoutTheImageMagicIsRefused() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     std::vector<uint8_t> foreign = IMAGE;
     foreign[0] = 0x7F;
     session.start(SIZE, true, APP, 0);
@@ -226,14 +259,14 @@ static void anImageWithoutTheImageMagicIsRefused() {
 
 static void anImageTooSmallToHoldAHeadIsRefusedAtTheStart() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     CHECK(session.start(ota_image::HEAD_SIZE - 1, true, APP, 0).status == 415);
     CHECK(flash.begins == 0 && !session.running());
 }
 
 static void anAbortedUpdateCanBeStartedAgain() {
     FakeFlash flash;
-    OtaSession session(flash);
+    OtaSession session(flash, BOARD);
     session.start(SIZE, true, APP, 0);
     session.drop(APP);
     CHECK(ok(session.start(SIZE, true, OTHER, 0)));
@@ -243,6 +276,7 @@ static void anAbortedUpdateCanBeStartedAgain() {
 }
 
 int main() {
+    anImageForAnotherBoardIsRefusedBeforeTheSlotIsWritten();
     aWholeImageIsWrittenAndSelected();
     onlyADeactivatedRobotIsUpdated();
     oneUpdateAtATime();

@@ -1,7 +1,7 @@
 // Host test of settings/camera_settings.h, the check every camera settings write and the file read at boot pass: a
-// value is refused when the esp32-camera driver would refuse it on any likely sensor, or when it would not fit the frame
-// buffers CameraService::begin() allocates, and a refused update leaves the stored settings as they were. Ported from
-// the Hexapod's test_camera_settings.
+// value is refused when the esp32-camera driver would refuse it on any likely sensor, or when it would not fit the
+// frame buffers CameraService::begin() allocates, and a refused update leaves the stored settings as they were. Ported
+// from the Hexapod's test_camera_settings.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -13,12 +13,12 @@ using namespace Camera;
 
 static int failures = 0;
 
-#define CHECK(condition, context)                                                                       \
-    do {                                                                                                \
-        if (!(condition)) {                                                                             \
+#define CHECK(condition, context)                                                                               \
+    do {                                                                                                        \
+        if (!(condition)) {                                                                                     \
             std::printf("FAIL %s:%d: %s (%s)\n", __FILE__, __LINE__, #condition, std::string(context).c_str()); \
-            failures++;                                                                                 \
-        }                                                                                               \
+            failures++;                                                                                         \
+        }                                                                                                       \
     } while (0)
 
 static constexpr uint32_t FRAMESIZE_VGA = 10;
@@ -105,7 +105,8 @@ static void eachValueOutOfItsRangeIsRefusedWithItsName() {
 // The driver sizes each JPEG frame buffer once, at init, for the frame size begin() asks for (width x height / 5 bytes,
 // driver/cam_hal.c cam_config): a larger frame overflows it and is dropped, whatever the sensor itself could deliver.
 static void aFrameSizeTooLargeForTheBuffersIsRefused() {
-    for (const uint32_t framesize : {FRAMESIZE_XGA, 15u /* UXGA, the OV2640's largest */, 25u /* FRAMESIZE_INVALID */}) {
+    for (const uint32_t framesize :
+         {FRAMESIZE_XGA, 15u /* UXGA, the OV2640's largest */, 25u /* FRAMESIZE_INVALID */}) {
         const std::string context = "framesize " + std::to_string(framesize);
         CameraSettings settings = stored();
         CameraSettings update = stored();

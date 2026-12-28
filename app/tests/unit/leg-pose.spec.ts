@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { kinConfig, type Variant } from '../../src/lib/simulation/firmware/kin-config'
 import { BodyState, inverseKinematics, legIk } from '../../src/lib/simulation/firmware/kinematics'
-import { DIR } from '../../src/lib/simulation/firmware/motion'
+import { DIR } from '../../src/lib/simulation/firmware/kinematics'
 import {
     calibrationPose,
     channelsProblem,
