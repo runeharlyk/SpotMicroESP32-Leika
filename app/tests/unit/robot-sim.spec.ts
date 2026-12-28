@@ -116,6 +116,15 @@ describe('robot simulation', () => {
                     expect(Math.abs(angles[joint] - target), joint).toBeLessThan(MAX_STAND_ERROR)
             })
 
+            it('holds its place in Walk from the spawn', () => {
+                sim = create()
+                const [x, y] = sim.basePosition()
+                run(2, controls(ModesEnum.WALK))
+                const [endX, endY] = sim.basePosition()
+                expect(Math.hypot(endX - x, endY - y)).toBeLessThan(0.02)
+                expect(sim.hasFallen()).toBe(false)
+            })
+
             it('walks forward', () => {
                 sim = create()
                 run(1, controls(ModesEnum.STAND))

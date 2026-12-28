@@ -65,6 +65,7 @@ All notable changes to this project will be documented in this file.
 - Runs the simulation, its training and the app's Training controller on the firmware's own walk for the Spot Pico (the MINI's stand height, stride, lift, 1 Hz cadence and command smoothing, from the same velocity-to-sticks map the Python client sends the robot, with the walk's joint speed cap, stop and reach bound) instead of a gait tuned apart from it, and turns the Training controller the way the firmware does
 - Draws the 3D views (the simulation, the robot's pose and the animation preview) only on a frame that changed what they show, instead of every animation frame, so an idle page leaves the GPU alone (Hexapod 442b4b5)
 - Updates the dependencies: the app to Vitest 5, TypeScript 6, ESLint 10, three.js 0.187 and nipplejs 1.0; the simulation to MuJoCo 3.14 (as the app), OpenCV 5 and torch 2.15; the firmware to led_strip 3 and, on the P4, ESP-IDF 5.5.6
+- Starts the controller page's simulated robot in Walk instead of Deactivated, so the sticks move it at once; the real robot still starts deactivated
 
 ### Fixed
 

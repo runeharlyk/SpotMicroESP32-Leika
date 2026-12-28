@@ -20,7 +20,7 @@ import { input, mode, outControllerData, startingInput, walkGait } from './model
  */
 export const simulation = {
     input: writable(startingInput()),
-    mode: writable(ModesEnum.DEACTIVATED),
+    mode: writable(ModesEnum.WALK),
     gait: writable(WalkGaits.TROT),
     player: writable<ClipPlayer | null>(null),
     animationStatus: writable<AnimationStatus | null>(null)
